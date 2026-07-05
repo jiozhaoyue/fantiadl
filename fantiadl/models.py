@@ -67,7 +67,7 @@ class FantiaClub:
 
 
 class FantiaDownloader:
-    def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_bypass_post_check=False):
+    def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_bypass_post_check=False, request_min_delay=0, request_max_delay=0, post_min_delay=0, post_max_delay=0, file_min_delay=0, file_max_delay=0, max_retries=15, proxy=None, timeout=30, retry_wait_time=3, skip_paid_content=True):
         # self.email = email
         # self.password = password
         self.session_arg = session_arg
@@ -80,15 +80,49 @@ class FantiaDownloader:
         self.continue_on_error = continue_on_error
         self.use_server_filenames = use_server_filenames
         self.mark_incomplete_posts = mark_incomplete_posts
-        self.month_limit = dt.strptime(month_limit, "%Y-%m") if month_limit else None
+        
+        self.month_limits = []
+        if month_limit:
+            month_limits_raw = [month_limit] if isinstance(month_limit, str) else month_limit
+            for m in month_limits_raw:
+                try:
+                    if "-" in m:
+                        parsed = dt.strptime(m, "%Y-%m")
+                    else:
+                        parsed = dt.strptime(m, "%Y%m")
+                    self.month_limits.append((parsed.year, parsed.month))
+                except ValueError:
+                    print(f"Warning: Invalid month format {m}. Use YYYY-MM or YYYYMM.")
+        
         self.exclude_file = exclude_file
         self.exclusions = []
         self.db = FantiaDlDatabase(db_path)
         self.db_bypass_post_check = db_bypass_post_check
+        
+        self.request_min_delay = request_min_delay
+        self.request_max_delay = request_max_delay
+        self.post_min_delay = post_min_delay
+        self.post_max_delay = post_max_delay
+        self.file_min_delay = file_min_delay
+        self.file_max_delay = file_max_delay
+        self.max_retries = max_retries
+        self.proxy = proxy
+        self.timeout = timeout
+        self.retry_wait_time = retry_wait_time
+        self.skip_paid_content = skip_paid_content
+        self.post_metadata_cache = {}
 
         self.initialize_session()
         self.login()
         self.create_exclusions()
+
+    def _sleep(self, min_d, max_d, reason=""):
+        if min_d > 0 or max_d > 0:
+            import random
+            delay = random.uniform(min_d, max(min_d, max_d))
+            if delay > 0:
+                self.output(f"[SLEEP] Waiting {delay:.2f}s {reason}...\n")
+                time.sleep(delay)
 
     def output(self, output):
         """Write output to the console."""
@@ -104,17 +138,34 @@ class FantiaDownloader:
         """Initialize session with necessary headers and config."""
 
         self.session = requests.session()
+        
+        # Configure proxy or direct connection
+        if self.proxy:
+            if self.proxy.lower() in ["direct", "none", ""]:
+                self.session.trust_env = False  # Ignore system proxies (HTTP_PROXY / HTTPS_PROXY)
+                self.session.proxies = {"http": None, "https": None}
+            else:
+                self.session.proxies = {"http": self.proxy, "https": self.proxy}
+
         self.session.headers.update({"User-Agent": USER_AGENT})
+        # Using a very high retry count to survive network outages / proxy switching
         retries = Retry(
-            total=5,
-            connect=5,
-            read=5,
-            status_forcelist=[429, 500, 502, 503, 504, 507, 508],
-            backoff_factor=2, # retry delay = {backoff factor} * (2 ** ({retry number} - 1))
+            total=self.max_retries,
+            connect=self.max_retries,
+            read=self.max_retries,
+            status_forcelist=[408, 429, 500, 502, 503, 504, 507, 508],
+            backoff_factor=0, # Removed the exponential backoff delay at the urllib3 level
             raise_on_status=True
         )
         self.session.mount("http://", HTTPAdapter(max_retries=retries))
         self.session.mount("https://", HTTPAdapter(max_retries=retries))
+
+        # Wrap requests to inject delay
+        original_request = self.session.request
+        def _delayed_request(method, url, **kwargs):
+            self._sleep(self.request_min_delay, self.request_max_delay, reason="before HTTP request")
+            return original_request(method, url, **kwargs)
+        self.session.request = _delayed_request
 
     def login(self):
         """Login to Fantia using the provided email and password."""
@@ -192,7 +243,7 @@ class FantiaDownloader:
 
     def download_fanclub_metadata(self, fanclub):
         """Download fanclub header, icon, and custom background."""
-        response = self.session.get(FANCLUB_API.format(fanclub.id))
+        response = self._robust_request("GET", FANCLUB_API.format(fanclub.id))
         response.raise_for_status()
         fanclub_json = json.loads(response.text)
 
@@ -233,13 +284,10 @@ class FantiaDownloader:
                 self.download_post(post_id)
             except KeyboardInterrupt:
                 raise
-            except:
-                if self.continue_on_error:
-                    self.output("Encountered an error downloading post. Skipping...\n")
-                    traceback.print_exc()
-                    continue
-                else:
-                    raise
+            except Exception as e:
+                self.output(f"Encountered an error downloading post. Skipping... ({e})\n")
+                traceback.print_exc()
+                continue
 
     def download_followed_fanclubs(self, limit=0):
         """Download all followed fanclubs."""
@@ -253,13 +301,10 @@ class FantiaDownloader:
                 self.download_fanclub(fanclub, limit)
             except KeyboardInterrupt:
                 raise
-            except:
-                if self.continue_on_error:
-                    self.output("Encountered an error downloading fanclub. Skipping...\n")
-                    traceback.print_exc()
-                    continue
-                else:
-                    raise
+            except Exception as e:
+                self.output(f"Encountered an error downloading fanclub. Skipping... ({e})\n")
+                traceback.print_exc()
+                continue
 
     def download_paid_fanclubs(self, limit=0):
         """Download all fanclubs backed on a paid plan."""
@@ -301,7 +346,7 @@ class FantiaDownloader:
         self.output("Downloading {} new posts...\n".format(post_limit))
 
         while has_next and not len(all_new_post_ids) >= post_limit:
-            response = self.session.get(TIMELINES_API.format(page_number))
+            response = self._robust_request("GET", TIMELINES_API.format(page_number))
             response.raise_for_status()
             json_response = json.loads(response.text)
 
@@ -319,36 +364,106 @@ class FantiaDownloader:
                 self.download_post(post_id)
             except KeyboardInterrupt:
                 raise
-            except:
-                if self.continue_on_error:
-                    self.output("Encountered an error downloading post. Skipping...\n")
-                    traceback.print_exc()
-                    continue
+            except Exception as e:
+                self.output(f"Encountered an error downloading post. Skipping... ({e})\n")
+                traceback.print_exc()
+                continue
+
+    def _robust_request(self, method, url, **kwargs):
+        """Wrapper around requests to handle unexpected network disconnections and block-read failures."""
+        if 'timeout' not in kwargs:
+            kwargs['timeout'] = self.timeout  # 使用配置中的全局无响应超时限制
+
+        attempt = 0
+        while True:
+            try:
+                # We do not use self.session.request directly here because it is wrapped with _delayed_request.
+                # Just call the wrapped one via self.session.get / post
+                if method.upper() == "GET":
+                    response = self.session.get(url, **kwargs)
+                elif method.upper() == "HEAD":
+                    response = self.session.head(url, **kwargs)
                 else:
+                    response = getattr(self.session, method.lower())(url, **kwargs)
+                
+                # If there's content to evaluate, touching .content or .text will trigger the chunked read,
+                # which can throw ChunkedEncodingError if the connection is cut halfway through parsing HTML.
+                _ = response.content 
+                
+                return response
+            except requests.exceptions.RequestException as e:
+                attempt += 1
+                self.output(f"\n[NETWORK ERROR] Request failed (attempt {attempt}): {e}\n")
+                if self.max_retries == 0 or attempt < self.max_retries:
+                    wait_time = self.retry_wait_time
+                    self.output(f"[SLEEP] Retrying request to {url} in {wait_time}s...\n")
+                    time.sleep(wait_time)
+                else:
+                    self.output("[ERROR] Max retries reached for request.\n")
                     raise
+
+    def fetch_post_metadata(self, post_id):
+        """Fetch a post's API metadata without downloading its contents."""
+        post_id = str(post_id)
+        if post_id in self.post_metadata_cache:
+            return self.post_metadata_cache[post_id]
+
+        post_html_response = self._robust_request("GET", POST_URL.format(post_id))
+        post_html_response.raise_for_status()
+        post_html = BeautifulSoup(post_html_response.text, "html.parser")
+        csrf_token = post_html.select_one("meta[name=\"csrf-token\"]")["content"]
+
+        response = self._robust_request("GET", POST_API.format(post_id), headers={
+            "X-CSRF-Token": csrf_token,
+            "X-Requested-With": "XMLHttpRequest"
+        })
+        response.raise_for_status()
+        post_json = json.loads(response.text)["post"]
+        self.post_metadata_cache[str(post_json["id"])] = post_json
+        return post_json
 
     def fetch_fanclub_posts(self, fanclub):
         """Iterate over a fanclub's HTML pages to fetch all post IDs."""
         all_posts = []
-        post_found = False
         page_number = 1
+        oldest_month_start = None
+        if self.month_limits:
+            oldest_year, oldest_month = min(self.month_limits)
+            oldest_month_start = dt(oldest_year, oldest_month, 1)
+
         self.output("Collecting fanclub posts...\n")
         while True:
-            response = self.session.get(FANCLUB_POSTS_HTML.format(fanclub.id, page_number))
+            response = self._robust_request("GET", FANCLUB_POSTS_HTML.format(fanclub.id, page_number))
             response.raise_for_status()
             response_page = BeautifulSoup(response.text, "html.parser")
             posts = response_page.select("div.post")
             new_post_ids = []
+            stop_after_page = False
             for post in posts:
                 link = post.select_one("a.link-block")["href"]
                 post_id = link.lstrip(POST_RELATIVE_URL)
-                date_string = post.select_one(".post-date .mr-5").text if post.select_one(".post-date .mr-5") else post.select_one(".post-date").text
-                parsed_date = dt.strptime(date_string, "%Y-%m-%d %H:%M")
-                if not self.month_limit or (parsed_date.year == self.month_limit.year and parsed_date.month == self.month_limit.month):
-                    post_found = True
+                if self.month_limits:
+                    date_node = post.select_one(".post-date .mr-5") or post.select_one(".post-date")
+                    if date_node:
+                        card_date = dt.strptime(date_node.text.strip(), "%Y-%m-%d %H:%M")
+                        if card_date < oldest_month_start:
+                            stop_after_page = True
+                            continue
+                    try:
+                        post_metadata = self.fetch_post_metadata(post_id)
+                        posted_at = parsedate_to_datetime(post_metadata["posted_at"])
+                    except Exception as e:
+                        if self.continue_on_error:
+                            self.output(f"Encountered an error checking post date for {post_id}. Skipping... ({e})\n")
+                            traceback.print_exc()
+                            continue
+                        raise
+                    if (posted_at.year, posted_at.month) in self.month_limits:
+                        new_post_ids.append(post_id)
+                else:
                     new_post_ids.append(post_id)
             all_posts += new_post_ids
-            if not posts or (not new_post_ids and post_found): # No new posts found and we've already collected a post
+            if not posts or stop_after_page:
                 self.output("Collected {} posts.\n".format(len(all_posts)))
                 return all_posts
             else:
@@ -356,6 +471,24 @@ class FantiaDownloader:
 
     def perform_download(self, url, filepath, use_server_filename=False, append_server_extension=False):
         """Perform a download for the specified URL while showing progress."""
+        attempt = 0
+        while True:
+            try:
+                self._perform_download_internal(url, filepath, use_server_filename, append_server_extension)
+                return True  # Success
+            except Exception as e:
+                attempt += 1
+                self.output(f"\n[NETWORK ERROR] Download failed (attempt {attempt}): {e}\n")
+                if self.max_retries == 0 or attempt < self.max_retries:
+                    wait_time = self.retry_wait_time  # 使用配置中的重试等待时间
+                    self.output(f"[SLEEP] Retrying in {wait_time}s...\n")
+                    time.sleep(wait_time)
+                else:
+                    self.output("[ERROR] Max retries reached. Failing this download.\n")
+                    return False
+
+    def _perform_download_internal(self, url, filepath, use_server_filename=False, append_server_extension=False):
+        """Internal download logic."""
         url_path = unquote(url.split("?", 1)[0])
         server_filename = os.path.basename(url_path)
         filename = os.path.basename(filepath)
@@ -374,7 +507,8 @@ class FantiaDownloader:
             self.output("URL already downloaded. Skipping...\n")
             return
 
-        request = self.session.get(url, stream=True)
+        # Start making requests later
+        request = self._robust_request("HEAD", url, allow_redirects=True)
         if request.status_code == 404:
             self.output("Download URL returned 404. Skipping...\n")
             return
@@ -396,26 +530,67 @@ class FantiaDownloader:
         if not use_server_filename and append_server_extension:
             filepath += guess_extension(request.headers["Content-Type"], url)
 
-        file_size = int(request.headers["Content-Length"])
-        if os.path.isfile(filepath) and os.stat(filepath).st_size == file_size:
-            self.output("File found (skipping): {}\n".format(filepath))
-            self.db.insert_url(url_path)
-            return
+        file_size = int(request.headers.get("Content-Length", 0))
+        
+        incomplete_filename = filepath + ".part"
+        
+        # Cleanup interrupted/zombie files before comparing sizes
+        if os.path.exists(incomplete_filename):
+            self.output(f"Found orphaned partial file {incomplete_filename}. Resuming/overwriting.\n")
+            
+        if os.path.isfile(filepath):
+            if os.stat(filepath).st_size == file_size:
+                self.output("File found (skipping): {}\n".format(filepath))
+                self.db.insert_url(url_path)
+                return
+            else:
+                self.output(f"File size mismatch (local: {os.stat(filepath).st_size} bytes, remote: {file_size} bytes). Re-downloading...\n")
+                os.remove(filepath)
 
         self.output("File: {}\n".format(filepath))
-        incomplete_filename = filepath + ".part"
 
         downloaded = 0
-        with open(incomplete_filename, "wb") as file:
-            for chunk in request.iter_content(self.chunk_size):
-                downloaded += len(chunk)
-                file.write(chunk)
-                done = int(25 * downloaded / file_size)
-                percent = int(100 * downloaded / file_size)
-                self.output("\r|{0}{1}| {2}% ".format("\u2588" * done, " " * (25 - done), percent))
-        self.output("\n")
-
-        if downloaded != file_size:
+        try:
+            with open(incomplete_filename, "wb" if not os.path.exists(incomplete_filename) else "ab") as file:
+                # Calculate how much is already downloaded to resume using Range header
+                initial_size = 0
+                if os.path.exists(incomplete_filename):
+                    initial_size = os.path.getsize(incomplete_filename)
+                
+                headers = {}
+                if initial_size > 0:
+                    headers['Range'] = f'bytes={initial_size}-'
+                    self.output(f"Resuming download from {initial_size} bytes...\n")
+                    
+                request = self.session.get(url, stream=True, headers=headers, timeout=self.timeout)
+                request.raise_for_status()
+                
+                # Check if server actually supports Range
+                if initial_size > 0 and request.status_code != 206:
+                    self.output("Server doesn't support resume. Restarting from scratch...\n")
+                    file.seek(0)
+                    file.truncate()
+                    initial_size = 0
+                
+                downloaded = initial_size
+                file_size_total = file_size if initial_size == 0 else (initial_size + int(request.headers.get("Content-Length", 0)))
+                
+                for chunk in request.iter_content(self.chunk_size):
+                    if chunk:
+                        downloaded += len(chunk)
+                        file.write(chunk)
+                        done = int(25 * downloaded / file_size_total)
+                        percent = int(100 * downloaded / file_size_total)
+                        self.output("\r|{0}{1}| {2}% ".format("\u2588" * done, " " * (25 - done), percent))
+            self.output("\n")
+        except Exception as e:
+            self.output("\n[ERROR] Connection broken or network error during file download: {}\n".format(e))
+            if os.path.exists(incomplete_filename):
+                self.output(f"Leaving partial file {incomplete_filename} to be resumed next time.\n")
+            raise  # Re-raise so the post-level error handler can catch it or retry it
+            
+        if downloaded != file_size_total:
+            raise Exception("Downloaded file size mismatch (expected {}, got {})".format(file_size_total, downloaded))
             raise Exception("Downloaded file size mismatch (expected {}, got {})".format(file_size, downloaded))
 
         if os.path.exists(filepath):
@@ -429,16 +604,26 @@ class FantiaDownloader:
         if modification_time:
             access_time = int(time.time())
             os.utime(filepath, times=(access_time, modification_time))
+            
+        self._sleep(self.file_min_delay, self.file_max_delay, reason="after file download")
 
     def download_photo(self, photo_url, photo_counter, gallery_directory):
         """Download a photo to the post's directory."""
-        extension = self.process_content_type(photo_url)
-        filename = os.path.join(gallery_directory, str(photo_counter) + extension) if gallery_directory else str()
-        self.perform_download(photo_url, filename, use_server_filename=self.use_server_filenames)
+        try:
+            extension = self.process_content_type(photo_url)
+            filename = os.path.join(gallery_directory, str(photo_counter) + extension) if gallery_directory else str()
+            return self.perform_download(photo_url, filename, use_server_filename=self.use_server_filenames)
+        except Exception as e:
+            self.output(f"\n[ERROR] Failed to download photo: {e}\n")
+            return False
 
     def download_file(self, download_url, filename, post_directory):
         """Download a file to the post's directory."""
-        self.perform_download(download_url, filename, use_server_filename=True) # Force serve filenames to prevent duplicate collision
+        try:
+            return self.perform_download(download_url, filename, use_server_filename=True) # Force serve filenames to prevent duplicate collision
+        except Exception as e:
+            self.output(f"\n[ERROR] Failed to download file: {e}\n")
+            return False
 
     def download_post_content(self, post_json, post_directory, post_title):
         """Parse the post's content to determine whether to save the content as a photo gallery or file."""
@@ -450,77 +635,88 @@ class FantiaDownloader:
 
         if post_json["visible_status"] != "visible":
             self.output("Post content not available on current plan. Skipping...\n")
-            return False
+            # If we are explicitly skipping paid content via config, we consider this post_content skipped successfully
+            # so the rest of the post can still be marked as "complete" under the skip_paid_content rules.
+            # But if skip_paid_content is False (we WANT paid content), then we must return False here
+            # so the post is NOT marked complete and we retry it next time.
+            return self.skip_paid_content
 
-        if post_json.get("category"):
-            if post_json["category"] == "photo_gallery":
-                photo_gallery = post_json["post_content_photos"]
-                photo_counter = 0
-                gallery_directory = os.path.join(post_directory, sanitize_for_path(post_title))
-                os.makedirs(gallery_directory, exist_ok=True)
-                for photo in photo_gallery:
-                    photo_url = photo["url"]["original"]
-                    self.download_photo(photo_url, photo_counter, gallery_directory)
-                    photo_counter += 1
-            elif post_json["category"] == "file":
-                filename = os.path.join(post_directory, post_json["filename"])
-                download_url = urljoin(POSTS_URL, post_json["download_uri"])
-                self.download_file(download_url, filename, post_directory)
-            elif post_json["category"] == "embed":
-                if self.parse_for_external_links:
-                    # TODO: Check what URLs are allowed as embeds
-                    link_as_list = [post_json["embed_url"]]
-                    self.output("Adding embedded link {0} to {1}.\n".format(post_json["embed_url"], CRAWLJOB_FILENAME))
-                    build_crawljob(link_as_list, self.directory, post_directory)
-            elif post_json["category"] == "blog":
-                blog_comment = post_json["comment"]
-                blog_json = json.loads(blog_comment)
-                photo_counter = 0
-                gallery_directory = os.path.join(post_directory, sanitize_for_path(post_title))
-                os.makedirs(gallery_directory, exist_ok=True)
-                for op in blog_json["ops"]:
-                    if type(op["insert"]) is dict and op["insert"].get("fantiaImage"):
-                        photo_url = urljoin(BASE_URL, op["insert"]["fantiaImage"]["original_url"])
-                        self.download_photo(photo_url, photo_counter, gallery_directory)
+        content_complete = True
+        try:
+            if post_json.get("category"):
+                if post_json["category"] == "photo_gallery":
+                    photo_gallery = post_json["post_content_photos"]
+                    photo_counter = 0
+                    gallery_directory = os.path.join(post_directory, sanitize_for_path(post_title))
+                    os.makedirs(gallery_directory, exist_ok=True)
+                    for photo in photo_gallery:
+                        photo_url = photo["url"]["original"]
+                        if not self.download_photo(photo_url, photo_counter, gallery_directory):
+                            content_complete = False
                         photo_counter += 1
-            else:
-                self.output("Post content category \"{}\" is not supported. Skipping...\n".format(post_json.get("category")))
-                return False
+                elif post_json["category"] == "file":
+                    filename = os.path.join(post_directory, post_json["filename"])
+                    download_url = urljoin(POSTS_URL, post_json["download_uri"])
+                    if not self.download_file(download_url, filename, post_directory):
+                        content_complete = False
+                elif post_json["category"] == "embed":
+                    if self.parse_for_external_links:
+                        # TODO: Check what URLs are allowed as embeds
+                        link_as_list = [post_json["embed_url"]]
+                        self.output("Adding embedded link {0} to {1}.\n".format(post_json["embed_url"], CRAWLJOB_FILENAME))
+                        build_crawljob(link_as_list, self.directory, post_directory)
+                elif post_json["category"] == "blog":
+                    blog_comment = post_json["comment"]
+                    blog_json = json.loads(blog_comment)
+                    photo_counter = 0
+                    gallery_directory = os.path.join(post_directory, sanitize_for_path(post_title))
+                    os.makedirs(gallery_directory, exist_ok=True)
+                    for op in blog_json["ops"]:
+                        if type(op["insert"]) is dict and op["insert"].get("fantiaImage"):
+                            photo_url = urljoin(BASE_URL, op["insert"]["fantiaImage"]["original_url"])
+                            if not self.download_photo(photo_url, photo_counter, gallery_directory):
+                                content_complete = False
+                            photo_counter += 1
+                else:
+                    self.output("Post content category \"{}\" is not supported. Skipping...\n".format(post_json.get("category")))
+                    return True
+        except Exception as e:
+            self.output(f"\n[ERROR] Exception processing post content {post_json['id']}: {e}\n")
+            traceback.print_exc()
+            content_complete = False
 
-        self.db.insert_post_content(post_json["id"], post_json["parent_post"]["url"].rsplit("/", 1)[1], post_json["title"], post_json["category"], post_json["foreign_plan_price"], post_json["currency_code"])
+        if content_complete:
+            self.db.insert_post_content(post_json["id"], post_json["parent_post"]["url"].rsplit("/", 1)[1], post_json["title"], post_json["category"], post_json["foreign_plan_price"], post_json["currency_code"])
 
         if self.parse_for_external_links:
             post_description = post_json["comment"] or ""
             self.parse_external_links(post_description, os.path.abspath(post_directory))
 
-        return True
+        return content_complete
 
     def download_thumbnail(self, thumb_url, post_directory):
         """Download a thumbnail to the post's directory."""
-        extension = self.process_content_type(thumb_url)
-        filename = os.path.join(post_directory, "thumb" + extension)
-        self.perform_download(thumb_url, filename, use_server_filename=self.use_server_filenames)
+        try:
+            extension = self.process_content_type(thumb_url)
+            filename = os.path.join(post_directory, "thumb" + extension)
+            return self.perform_download(thumb_url, filename, use_server_filename=self.use_server_filenames)
+        except Exception as e:
+            self.output(f"\n[ERROR] Failed to download thumbnail: {e}\n")
+            return False
 
     def download_post(self, post_id):
         """Download a post to its own directory."""
-        db_post = self.db.find_post(post_id)
-        if self.db_bypass_post_check and self.db.conn and db_post and db_post["download_complete"]:
-            self.output("Post {} already downloaded. Skipping...\n".format(post_id))
+        db_post = self.db.find_post(post_id) if self.db.conn else None
+        
+        # If the bypass flag is true and the post is completely downloaded, skip making ANY HTTP requests
+        if self.db_bypass_post_check and db_post and db_post["download_complete"]:
+            # Optionally keep it quiet or just print a brief skip message
+            self.output(f"Post {post_id} already marked complete in DB. Fast skipping...\n")
             return
 
         self.output("Downloading post {}...\n".format(post_id))
 
-        post_html_response = self.session.get(POST_URL.format(post_id))
-        post_html_response.raise_for_status()
-        post_html = BeautifulSoup(post_html_response.text, "html.parser")
-        csrf_token = post_html.select_one("meta[name=\"csrf-token\"]")["content"]
-
-        response = self.session.get(POST_API.format(post_id), headers={
-            "X-CSRF-Token": csrf_token,
-            "X-Requested-With": "XMLHttpRequest"
-        })
-        response.raise_for_status()
-        post_json = json.loads(response.text)["post"]
+        post_json = self.fetch_post_metadata(post_id)
 
         post_id = post_json["id"]
         post_creator = post_json["fanclub"]["creator_name"]
@@ -531,16 +727,32 @@ class FantiaDownloader:
         post_converted_at = int(dt.fromisoformat(post_json["converted_at"]).timestamp()) if post_json["converted_at"] else post_posted_at
 
         if self.db.conn and db_post and db_post["download_complete"]:
+            # Check if we were skipping paid content previously, but now we are not
+            db_skip_paid_content = db_post["skip_paid_content"] if "skip_paid_content" in db_post.keys() else 1
+            if not self.skip_paid_content and db_skip_paid_content:
+                self.output("Post was previously downloaded with skip_paid_content=True, but now it is False. Re-checking post...\n")
+                self.db.update_post_download_complete(post_id, download_complete=0, skip_paid_content=int(self.skip_paid_content))
+                
             # Check if the post date changed, which may indicate new contents were added
-            if db_post["converted_at"] != post_converted_at:
+            has_new_visible_content = False
+            for content in post_contents:
+                if content["visible_status"] == "visible" and not self.db.is_post_content_downloaded(content["id"]):
+                    has_new_visible_content = True
+                    break
+
+            if not self.db_bypass_post_check and db_post["converted_at"] != post_converted_at:
                 self.output("Post date does not match date in database. Checking for new contents...\n")
-                self.db.update_post_download_complete(post_id, download_complete=0)
+                self.db.update_post_download_complete(post_id, download_complete=0, skip_paid_content=int(self.skip_paid_content))
                 self.db.update_post_converted_at(post_id, post_converted_at)
+            elif has_new_visible_content:
+                self.output("Found new visible content not present in database. Re-checking post...\n")
+                self.db.update_post_download_complete(post_id, download_complete=0, skip_paid_content=int(self.skip_paid_content))
             else:
-                self.output("Post appears to have been downloaded completely. Skipping...\n".format(post_id))
+                self.output("Post appears to have been downloaded completely. Skipping...\n")
+                self._sleep(self.post_min_delay, self.post_max_delay, reason="after processing post")
                 return
         if self.db.conn and not db_post:
-            self.db.insert_post(post_id, post_title, post_json["fanclub"]["id"], post_posted_at, post_converted_at)
+            self.db.insert_post(post_id, post_title, post_json["fanclub"]["id"], post_posted_at, post_converted_at, skip_paid_content=int(self.skip_paid_content))
 
         post_directory_title = sanitize_for_path(str(post_id))
 
@@ -567,11 +779,13 @@ class FantiaDownloader:
                 download_complete_counter += 1
         if self.db.conn and download_complete_counter == len(post_contents):
             self.output("All post content appears to have been downloaded. Marking as complete in database...\n")
-            self.db.update_post_download_complete(post_id)
+            self.db.update_post_download_complete(post_id, skip_paid_content=int(self.skip_paid_content))
 
         if not os.listdir(post_directory):
             self.output("No content downloaded for post {}. Deleting directory.\n".format(post_id))
             os.rmdir(post_directory)
+            
+        self._sleep(self.post_min_delay, self.post_max_delay, reason="after processing post")
 
     def parse_external_links(self, post_description, post_directory):
         """Parse the post description for external links, e.g. Mega and Google Drive links."""

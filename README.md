@@ -38,12 +38,14 @@ download options:
   -n #, --download-new-posts #
                         download a specified number of new posts from your fanclub timeline
   -d %Y-%m, --download-month %Y-%m
-                        download posts only from a specific month, e.g. 2007-08 (excludes -n)
+                        download posts only from a specific posted_at month, e.g. 2007-08 (excludes -n)
   --exclude EXCLUDE_FILE
                         file containing a list of filenames to exclude from downloading
 ```
 
 To track post downloads, specify a database path using `--db`, e.g. `--db ~/fantiadl.db`. When existing post content downloads are encountered, they will be skipped over. When all post contents under a parent post have been downloaded, the post will be marked complete on the database. If future requests to download a post indicate the post was modified based on its timestamp, new contents will be checked for; this behavior can be disabled by setting `--db-bypass-post-check`.
+
+Month filtering uses the single post API's `posted_at` value, not the fanclub list card date. The list card date can reflect the post's last conversion/update time, so filtering by published month requires extra API reads while collecting fanclub posts.
 
 When parsing for external links using `-x`, a .crawljob file is created in your root directory (either the directory provided with `-o` or the directory the script is being run from) that can be parsed by [JDownloader](http://jdownloader.org/). As posts are parsed, links will be appended and assigned their appropriate post directories for download. You can import this file manually into JDownloader (File -> Load Linkcontainer) or setup the Folder Watch plugin to watch your root directory for .crawljob files.
 
@@ -81,7 +83,7 @@ Binaries are also provided for [new releases](https://github.com/bitbybyte/fanti
 
 ## Build Requirements
  - Python >=3.7
- - requests
+ - requests[socks]
  - beautifulsoup4
 
 ## Roadmap
