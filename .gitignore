@@ -135,3 +135,7 @@ tests
 .cursor/
 .dsh/
 .zcode/
+.github/
+
+# Local file backups created during AI chat sessions
+.history/

@@ -71,7 +71,7 @@ class FantiaClub:
 class FantiaDownloader:
     def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_bypass_post_check=False, request_min_delay=0, request_max_delay=0, post_min_delay=0, post_max_delay=0, file_min_delay=0, file_max_delay=0, max_retries=15, proxy=None, timeout=30, retry_wait_time=3, skip_paid_content=True,
                  interactive_429_threshold=3, rate_limit_wait=180, max_external_links=0, user_agent=None, timeline_per_page=24, interactive=True,
-                 request_jitter=0, per_post_output=None, keep_partial_files=True):
+                 request_jitter=0, per_post_output=None, keep_partial_files=True, dir_template=None, skip_login=False):
         # self.email = email
         # self.password = password
         self.session_arg = session_arg
@@ -129,9 +129,11 @@ class FantiaDownloader:
         self.request_jitter = max(0.0, float(request_jitter))
         self.per_post_output = per_post_output  # None, or "summary" to reduce verbosity
         self.keep_partial_files = bool(keep_partial_files)
+        self.dir_template = dir_template  # optional "{fanclub}/{post_id}/{title}" style template
 
         self.initialize_session()
-        self.login()
+        if not skip_login:
+            self.login()
         self.create_exclusions()
 
     def _sleep(self, min_d, max_d, reason=""):
@@ -142,8 +144,15 @@ class FantiaDownloader:
                 self.output(f"[SLEEP] Waiting {delay:.2f}s {reason}...\n")
                 time.sleep(delay)
 
-    def output(self, output):
-        """Write output to the console."""
+    def output(self, output, level=None):
+        """Write output to the console.
+
+        ``level`` may be ``"detail"`` or ``"summary"``. When ``per_post_output``
+        is ``"summary"``, lines marked ``level="detail"`` are suppressed while
+        ``level="summary"`` (or untyped) lines still print.
+        """
+        if self.per_post_output == "summary" and level == "detail":
+            return
         if not self.quiet:
             try:
                 sys.stdout.write(output.encode(sys.stdout.encoding, errors="backslashreplace").decode(sys.stdout.encoding))
@@ -236,6 +245,26 @@ class FantiaDownloader:
             with open(self.exclude_file, "r") as file:
                 self.exclusions = [line.rstrip("\n") for line in file]
 
+    def _render_dir_template(self, template, **kwargs):
+        """Render a directory template string.
+
+        Supports tokens like ``{fanclub}``, ``{post_id}``, ``{title}`` and a
+        ``{post_json}`` object. Slashes inside a token value are sanitized so a
+        single template cannot escape the output root. Path separators between
+        tokens (``/``) are preserved so users can nest directories, e.g.
+        ``{fanclub}/{post_id}/{title}``.
+        """
+        def _replace(match):
+            token = match.group(1)
+            value = kwargs.get(token, "")
+            if isinstance(value, dict):
+                return ""
+            return sanitize_for_path(str(value))
+        rendered = re.sub(r"\{(\w+)\}", _replace, template)
+        # Collapse any accidental duplicate separators / empty path segments.
+        rendered = re.sub(r"[\/\\]+", os.sep, rendered)
+        return os.path.join(self.directory, rendered.strip(os.sep))
+
     def process_content_type(self, url):
         """Process the Content-Type from a request header and use it to build a filename."""
         url_header = self.session.head(url, allow_redirects=True)
@@ -311,6 +340,10 @@ class FantiaDownloader:
                 traceback.print_exc()
                 continue
 
+    def _post_summary_line(self, post_id, post_title, status):
+        """Emit a single-line summary for the current post when in summary mode."""
+        self.output("  Post {}: {} [{}]\n".format(post_id, post_title, status), level="summary")
+
     def download_followed_fanclubs(self, limit=0):
         """Download all followed fanclubs."""
         response = self.session.get(FANCLUBS_FOLLOWING_API)
@@ -359,6 +392,42 @@ class FantiaDownloader:
                     continue
                 else:
                     raise
+
+    def generate_report(self):
+        """Print a download summary report from the SQLite database."""
+        stats = self.db.get_report_stats()
+        if stats is None:
+            sys.stderr.write("Error: No database connection for --rate-report.\n")
+            return
+
+        o = stats["overall"]
+        print("=" * 60)
+        print("  FantiaDL Download Report")
+        print("=" * 60)
+        print("  Total posts:        {}".format(o["total_posts"]))
+        print("  Completed:          {} ({}%)".format(o["completed_posts"],
+            round(o["completed_posts"] / max(o["total_posts"], 1) * 100)))
+        print("  Incomplete:         {}".format(o["incomplete_posts"]))
+        print("  Total contents:     {}".format(o["total_contents"]))
+        print("  Total URLs tracked: {}".format(o["total_urls"]))
+        if o["earliest_posted"]:
+            print("  Earliest post:      {}".format(
+                dt.fromtimestamp(o["earliest_posted"]).strftime("%Y-%m-%d %H:%M")))
+        if o["latest_posted"]:
+            print("  Latest post:        {}".format(
+                dt.fromtimestamp(o["latest_posted"]).strftime("%Y-%m-%d %H:%M")))
+        if o["last_updated"]:
+            print("  Last DB update:     {}".format(
+                dt.fromtimestamp(o["last_updated"]).strftime("%Y-%m-%d %H:%M")))
+        print("-" * 60)
+        if stats["per_fanclub"]:
+            print("  Per-fanclub breakdown:")
+            print("  {:>6}  {:>10}  {:>10}  {}".format(
+                "Posts", "Completed", "Incomplete", "Fanclub ID"))
+            for fc in stats["per_fanclub"]:
+                print("  {:>6}  {:>10}  {:>10}  {:>10}".format(
+                    fc["total_posts"], fc["completed_posts"], fc["incomplete_posts"], fc["fanclub"]))
+        print("=" * 60)
 
     def download_new_posts(self, post_limit=24):
         all_new_post_ids = []
@@ -833,7 +902,7 @@ class FantiaDownloader:
             self.output(f"Post {post_id} already marked complete in DB. Fast skipping...\n")
             return
 
-        self.output("Downloading post {}...\n".format(post_id))
+        self.output("Downloading post {}...\n".format(post_id), level="detail")
 
         post_json = self.fetch_post_metadata(post_id)
 
@@ -849,7 +918,7 @@ class FantiaDownloader:
             # Check if we were skipping paid content previously, but now we are not
             db_skip_paid_content = db_post["skip_paid_content"] if "skip_paid_content" in db_post.keys() else 1
             if not self.skip_paid_content and db_skip_paid_content:
-                self.output("Post was previously downloaded with skip_paid_content=True, but now it is False. Re-checking post...\n")
+                self.output("Post was previously downloaded with skip_paid_content=True, but now it is False. Re-checking post...\n", level="detail")
                 self.db.update_post_download_complete(post_id, download_complete=0, skip_paid_content=int(self.skip_paid_content))
                 
             # Check if the post date changed, which may indicate new contents were added
@@ -860,22 +929,27 @@ class FantiaDownloader:
                     break
 
             if not self.db_bypass_post_check and db_post["converted_at"] != post_converted_at:
-                self.output("Post date does not match date in database. Checking for new contents...\n")
+                self.output("Post date does not match date in database. Checking for new contents...\n", level="detail")
                 self.db.update_post_download_complete(post_id, download_complete=0, skip_paid_content=int(self.skip_paid_content))
                 self.db.update_post_converted_at(post_id, post_converted_at)
             elif has_new_visible_content:
-                self.output("Found new visible content not present in database. Re-checking post...\n")
+                self.output("Found new visible content not present in database. Re-checking post...\n", level="detail")
                 self.db.update_post_download_complete(post_id, download_complete=0, skip_paid_content=int(self.skip_paid_content))
             else:
-                self.output("Post appears to have been downloaded completely. Skipping...\n")
+                self.output("Post appears to have been downloaded completely. Skipping...\n", level="detail")
                 self._sleep(self.post_min_delay, self.post_max_delay, reason="after processing post")
                 return
         if self.db.conn and not db_post:
             self.db.insert_post(post_id, post_title, post_json["fanclub"]["id"], post_posted_at, post_converted_at, skip_paid_content=int(self.skip_paid_content))
 
         post_directory_title = sanitize_for_path(str(post_id))
+        post_creator = sanitize_for_path(post_creator)
 
-        post_directory = os.path.join(self.directory, sanitize_for_path(post_creator), post_directory_title)
+        # Build the per-post directory (either from a template or the default layout).
+        if self.dir_template:
+            post_directory = self._render_dir_template(self.dir_template, fanclub=post_creator, post_id=post_id, title=post_title, post_json=post_json)
+        else:
+            post_directory = os.path.join(self.directory, post_creator, post_directory_title)
         os.makedirs(post_directory, exist_ok=True)
 
         post_titles = self.collect_post_titles(post_json)
@@ -897,13 +971,14 @@ class FantiaDownloader:
             if self.download_post_content(post, post_directory, post_title):
                 download_complete_counter += 1
         if self.db.conn and download_complete_counter == len(post_contents):
-            self.output("All post content appears to have been downloaded. Marking as complete in database...\n")
+            self.output("All post content appears to have been downloaded. Marking as complete in database...\n", level="detail")
             self.db.update_post_download_complete(post_id, skip_paid_content=int(self.skip_paid_content))
 
         if not os.listdir(post_directory):
-            self.output("No content downloaded for post {}. Deleting directory.\n".format(post_id))
+            self.output("No content downloaded for post {}. Deleting directory.\n".format(post_id), level="detail")
             os.rmdir(post_directory)
-            
+
+        self._post_summary_line(post_id, post_title, "complete")
         self._sleep(self.post_min_delay, self.post_max_delay, reason="after processing post")
 
     def parse_external_links(self, post_description, post_directory):

@@ -41,13 +41,13 @@ cmdl_parser.add_argument("-q", "--quiet", action="store_true", dest="quiet", hel
 cmdl_parser.add_argument("-v", "--version", action="version", version=cmdl_version)
 cmdl_parser.add_argument("--db", dest="db_path", help="database to track post download state (creates tables when first specified)")
 cmdl_parser.add_argument("--db-bypass-post-check", action="store_true", dest="db_bypass_post_check", help="bypass checking a post for new content if it's marked as completed on the database")
-cmdl_parser.add_argument("--skip-paid-content", action="store_true", dest="skip_paid_content", help="skip fetching content from paid plans and mark post as completed if only free content was downloaded (default true via json)")
 cmdl_parser.add_argument("url", action="store", nargs="*", help="fanclub or post URL")
 
 dl_group = cmdl_parser.add_argument_group("download options")
 dl_group.add_argument("-i", "--ignore-errors", action="store_true", dest="continue_on_error", help="continue on download errors")
 dl_group.add_argument("-l", "--limit", dest="limit", metavar="#", type=int, default=0, help="limit the number of posts to process per fanclub (excludes -n)")
 dl_group.add_argument("-o", "--output-directory", dest="output_path", help="directory to download to")
+dl_group.add_argument("--dir-template", dest="dir_template", metavar="TEMPLATE", help="directory layout template per post, e.g. {fanclub}/{post_id}/{title} (default: {fanclub}/{post_id})")
 dl_group.add_argument("-s", "--use-server-filenames", action="store_true", dest="use_server_filenames", help="download using server defined filenames")
 dl_group.add_argument("-r", "--mark-incomplete-posts", action="store_true", dest="mark_incomplete_posts", help="add .incomplete file to post directories that are incomplete")
 dl_group.add_argument("-m", "--dump-metadata", action="store_true", dest="dump_metadata", help="store metadata to file (including fanclub icon, header, and background)")
@@ -85,6 +85,8 @@ behavior_group.add_argument("--keep-partial-files", action="store_true", default
 behavior_group.add_argument("--no-keep-partial-files", action="store_false", dest="keep_partial_files", help="delete .part files on download failure")
 behavior_group.add_argument("--skip-paid-content", action="store_true", default=None, dest="skip_paid_content", help="skip content locked behind paid plans (keeps mark as complete). Overrides config.json.")
 behavior_group.add_argument("--include-paid-content", action="store_false", dest="skip_paid_content", help="attempt to download paid content (overrides skip_paid_content in config).")
+behavior_group.add_argument("--per-post-output", dest="per_post_output", choices=["full", "summary"], default=None, help="control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)")
+behavior_group.add_argument("--rate-report", action="store_true", dest="rate_report", help="print a download summary report from the SQLite database (--db) instead of downloading")
 
 cmdl_opts = None
 
@@ -133,6 +135,14 @@ def main():
 
     if (email or password or cmdl_opts.netrc) and not session_arg:
         sys.exit("Logging in from the command line is no longer supported. Please provide a session cookie using -c/--cookie. See the README for more information.")
+
+    # Report mode reads only the local DB, so no session cookie is required.
+    if getattr(cmdl_opts, "rate_report", False):
+        if not getattr(cmdl_opts, "db_path", None):
+            sys.exit("Error: --rate-report requires --db PATH to the SQLite database")
+        downloader = FantiaDownloader(session_arg="", db_path=cmdl_opts.db_path, skip_login=True)
+        downloader.generate_report()
+        return
 
     if not (cmdl_opts.download_fanclubs or cmdl_opts.download_paid_fanclubs or cmdl_opts.download_new_posts) and not cmdl_opts.url:
         sys.exit("Error: No valid input provided")
@@ -190,6 +200,7 @@ def main():
             timeline_per_page=getattr(cmdl_opts, "timeline_per_page", 24),
             keep_partial_files=getattr(cmdl_opts, "keep_partial_files", True),
             per_post_output=getattr(cmdl_opts, "per_post_output", None),
+            dir_template=getattr(cmdl_opts, "dir_template", None),
         )
         if getattr(cmdl_opts, "download_fanclubs", False):
             try:

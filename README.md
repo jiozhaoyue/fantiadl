@@ -49,6 +49,8 @@ download options:
   -l #, --limit #       limit the number of posts to process per fanclub (excludes -n)
   -o OUTPUT_PATH, --output-directory OUTPUT_PATH
                         directory to download to (defaults to the current directory)
+  --dir-template TEMPLATE
+                        directory layout template per post, e.g. {fanclub}/{post_id}/{title} (default: {fanclub}/{post_id})
   -s, --use-server-filenames
                         download using server defined filenames
   -r, --mark-incomplete-posts
@@ -93,6 +95,9 @@ behavior:
   --no-keep-partial-files       delete .part files on failure instead
   --skip-paid-content           mark posts with only paid content as complete (the default)
   --include-paid-content        attempt to download paid content (overrides skip_paid_content in config)
+  --per-post-output {full,summary}
+                                control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)
+  --rate-report                 print a download summary report from the SQLite database (--db) instead of downloading
 ```
 
 ## Default output directory
@@ -171,18 +176,6 @@ Only the `_session_id` cookie is required.
  - Optional metadata accompanying downloaded files
  - Rate-limit dashboards (`--rate-report`)
  - macOS / Linux single-file binaries
-
-### Features considered, with recommendations
-
-A short evaluation of things that came up while modernizing this fork:
-
-- **Configurable 429 thresholds + prompt gate** ✅ shipped. `interactive_429_threshold` and `rate_limit_wait`, plus the global `prompt` module make the downloader polite without hanging forever.
-- **One-liner npm install** ✅ shipped. `npm install -g fantiadl` brings the Python bootstrapper along. Adding `pipx install fantiadl` is still recommended as an alternative path.
-- **Output-directory template variables** — e.g. `{fanclub}/{post_id}/{title}`. Not implemented yet; would benefit from a `--dir-template` syntax rather than more booleans.
-- **Aria2 / external downloader integration** — medium value. Most users just want the file; external download managers add fragility. If needed later, use `--downloader exec` style hooks.
-- **Post type filter** (e.g. only `photo_gallery`) — easy to add but niche. Prefer `--exclude-file` for the common case.
-- **Headless auth via Fantia OAuth** — currently blocked by their lack of a public API. Keep the cookie-based flow.
-- **Incremental SQLite → JSON diff sync** — overkill for this tool. The current DB + `skip` semantics are enough.
 
 ## License
 

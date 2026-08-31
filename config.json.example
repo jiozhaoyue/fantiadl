@@ -35,5 +35,7 @@
   "chunk_size": 5242880,
   "keep_partial_files": true,
   "max_external_links": 0,
+  "per_post_output": "full",
+  "dir_template": "{fanclub}/{post_id}",
   "non_interactive": false
 }

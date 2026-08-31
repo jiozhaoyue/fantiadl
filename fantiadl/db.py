@@ -17,18 +17,13 @@ class FantiaDlDatabase:
         self.cursor = self.conn.cursor()
 
         self.cursor.execute("CREATE TABLE IF NOT EXISTS urls (url TEXT PRIMARY KEY, timestamp INTEGER)")
-        
-        # Check if skip_paid_content exists in posts table, and add it if not
-        try:
-            self.cursor.execute("SELECT skip_paid_content FROM posts LIMIT 1")
-        except sqlite3.OperationalError:
-            try:
-                self.cursor.execute("ALTER TABLE posts ADD COLUMN skip_paid_content INTEGER DEFAULT 1")
-            except Exception as e:
-                print(f"Failed to add skip_paid_content column: {e}")
 
-        # The table creation needs to include the new column for fresh databases
+        # Migrate legacy databases: add skip_paid_content column if the posts
+        # table predates it. Fresh databases get the column via CREATE TABLE below.
         self.cursor.execute("CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY, title TEXT, fanclub INTEGER, posted_at INTEGER, converted_at INTEGER, download_complete INTEGER, timestamp INTEGER, skip_paid_content INTEGER DEFAULT 1)")
+        columns = {row["name"] for row in self.cursor.execute("PRAGMA table_info(posts)").fetchall()}
+        if "skip_paid_content" not in columns:
+            self.cursor.execute("ALTER TABLE posts ADD COLUMN skip_paid_content INTEGER DEFAULT 1")
         self.cursor.execute("CREATE TABLE IF NOT EXISTS post_contents (id INTEGER PRIMARY KEY, parent_post INTEGER, title TEXT, category TEXT, price INTEGER, currency TEXT, timestamp INTEGER, FOREIGN KEY(parent_post) REFERENCES posts(id))")
         self.cursor.execute("CREATE TABLE IF NOT EXISTS crawl_states (crawl_key TEXT PRIMARY KEY, fanclub TEXT, next_page INTEGER, completed INTEGER, timestamp INTEGER)")
         self.cursor.execute("CREATE TABLE IF NOT EXISTS crawl_post_metadata (crawl_key TEXT, post_id TEXT, page_number INTEGER, post_index INTEGER, posted_at TEXT, converted_at TEXT, matched_month INTEGER, error TEXT, timestamp INTEGER, PRIMARY KEY(crawl_key, post_id))")
@@ -93,6 +88,39 @@ class FantiaDlDatabase:
             return []
         self.cursor.execute("SELECT post_id FROM crawl_post_metadata WHERE crawl_key = ? AND matched_month = 1 AND error IS NULL ORDER BY page_number, post_index", (crawl_key,))
         return [row["post_id"] for row in self.cursor.fetchall()]
+
+    # REPORT
+
+    def get_report_stats(self):
+        """Aggregate download stats from the posts table for the rate report."""
+        if self.conn is None:
+            return None
+        self.cursor.execute(
+            "SELECT COUNT(*) AS total_posts, "
+            "COALESCE(SUM(CASE WHEN download_complete = 1 THEN 1 ELSE 0 END), 0) AS completed_posts, "
+            "COALESCE(SUM(CASE WHEN download_complete = 0 THEN 1 ELSE 0 END), 0) AS incomplete_posts, "
+            "MIN(posted_at) AS earliest_posted, MAX(posted_at) AS latest_posted, "
+            "MAX(timestamp) AS last_updated "
+            "FROM posts"
+        )
+        overall = dict(self.cursor.fetchone())
+
+        self.cursor.execute(
+            "SELECT fanclub, COUNT(*) AS total_posts, "
+            "COALESCE(SUM(CASE WHEN download_complete = 1 THEN 1 ELSE 0 END), 0) AS completed_posts, "
+            "COALESCE(SUM(CASE WHEN download_complete = 0 THEN 1 ELSE 0 END), 0) AS incomplete_posts, "
+            "MIN(posted_at) AS earliest_posted, MAX(posted_at) AS latest_posted "
+            "FROM posts GROUP BY fanclub ORDER BY total_posts DESC"
+        )
+        per_fanclub = [dict(row) for row in self.cursor.fetchall()]
+
+        self.cursor.execute("SELECT COUNT(*) AS total_contents FROM post_contents")
+        overall["total_contents"] = dict(self.cursor.fetchone())["total_contents"]
+
+        self.cursor.execute("SELECT COUNT(*) AS total_urls FROM urls")
+        overall["total_urls"] = dict(self.cursor.fetchone())["total_urls"]
+
+        return {"overall": overall, "per_fanclub": per_fanclub}
 
     # UPDATE
 
