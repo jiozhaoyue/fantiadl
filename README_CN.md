@@ -28,76 +28,79 @@ python -m fantiadl --help
 ## 用法
 
 ```
-usage: fantiadl [options] url
+用法: fantiadl [选项] 链接
 
-positional arguments:
-  url                   fanclub or post URL
+定位参数:
+  url                   俱乐部(fanclub)或帖子(post)的链接
 
-options:
-  -h, --help            show this help message and exit
+选项:
+  -h, --help            显示此帮助信息并退出
   -c SESSION_COOKIE, --cookie SESSION_COOKIE
-                        _session_id cookie or cookies.txt
-  -q, --quiet           suppress output
-  -v, --version         show program's version number and exit
-  --db DB_PATH          database to track post download state (creates tables when first specified)
+                        传入 _session_id cookie 或 cookies.txt 路径
+  -q, --quiet           静默模式（不输出下载进度信息）
+  -v, --version         显示程序的版本号并退出
+  --db DB_PATH          用于记录帖子下载状态的 SQLite 数据库路径（首次指定时会自动建表）
   --db-bypass-post-check
-                        bypass checking a post for new content if it's marked as completed on the database
-  -N, --non-interactive never prompt for input; always use defaults (for unattended/CI runs)
+                        如果帖子在数据库中已标记为“完成(completed)”，则跳过对该帖子新内容的检查
+  -N, --non-interactive 运行过程中不进行任何交互式提示；始终使用默认值（适用于无人值守或 CI 运行）
 
-download options:
-  -i, --ignore-errors   continue on download errors
-  -l #, --limit #       limit the number of posts to process per fanclub (excludes -n)
-  -o OUTPUT_PATH, --output-directory OUTPUT_PATH
-                        directory to download to (defaults to the current directory)
-  --dir-template TEMPLATE
-                        directory layout template per post, e.g. {fanclub}/{post_id}/{title} (default: {fanclub}/{post_id})
+下载选项:
+  -i, --ignore-errors   下载出错时继续执行，不中断任务
+  -l 数量, --limit 数量
+                        限制每个俱乐部下载帖子的最大数量（不适用于 -n 参数）
+  -o 输出路径, --output-directory 输出路径
+                        下载保存目录（默认保存至当前工作目录）
+  --dir-template 模板
+                        每个帖子的目录结构模板，例如：{fanclub}/{post_id}/{title}（默认值：{fanclub}/{post_id}）
   -s, --use-server-filenames
-                        download using server defined filenames
+                        使用服务器定义的文件名进行下载
   -r, --mark-incomplete-posts
-                        add .incomplete file to post directories that are incomplete
-  -m, --dump-metadata   store metadata to file (including fanclub icon, header, and background)
+                        在下载未完成的帖子目录中添加 `.incomplete` 标记文件
+  -m, --dump-metadata   保存元数据到文件（包含俱乐部的图标、头部和背景图等）
   -x, --parse-for-external-links
-                        parse posts for external links
+                        解析帖子中的外部链接
   -t, --download-thumbnail
-                        download post thumbnails
+                        下载帖子的缩略图
   -f, --download-fanclubs
-                        download posts from all followed fanclubs
+                        下载你关注的所有俱乐部的帖子
   -p, --download-paid-fanclubs
-                        download posts from all fanclubs backed on a paid plan
-  -n #, --download-new-posts #
-                        download a specified number of new posts from your fanclub timeline
-  -d %Y-%m, --download-month %Y-%m
-                        download posts only from a specific posted_at month, e.g. 2007-08 (excludes -n)
-  --exclude EXCLUDE_FILE
-                        file containing a list of filenames to exclude from downloading
+                        下载你购买了付费方案的所有俱乐部的帖子
+  -n 数量, --download-new-posts 数量
+                        从你的俱乐部时间线(timeline)中下载指定数量的最新帖子
+  -d 月份, --download-month 月份
+                        仅下载特定发布月份的帖子，格式如 2007-08（不适用于 -n 参数）
+  --exclude 排除文件
+                        包含要排除下载的文件名列表的文件路径
 
-rate limiting and tuning:
-  --request-min-delay SECONDS   minimum delay before each HTTP request
-  --request-max-delay SECONDS   maximum delay before each HTTP request
-  --post-min-delay SECONDS      minimum delay after each post is processed
-  --post-max-delay SECONDS      maximum delay after each post is processed
-  --file-min-delay SECONDS      minimum delay after each file download
-  --file-max-delay SECONDS      maximum delay after each file download
-  --request-jitter SECONDS      extra random jitter [0, N] added to every request
-  --max-retries N               max retries per request/download (0 = unlimited)
-  --retry-wait-time SECONDS     sleep between retry attempts
-  --rate-limit-wait SECONDS     how long to sleep when Fantia returns HTTP 429
-  --interactive-429-threshold N ask before sleeping after this many consecutive 429s (0 disables prompting)
-  --proxy PROXY                 e.g. socks5://127.0.0.1:10808, http://proxy:8080 or "direct" to disable
-  --timeout SECONDS             HTTP timeout
-  --user-agent UA               custom User-Agent header
+速率限制与微调:
+  --request-min-delay 秒数   每次 HTTP 请求前的最小延迟时间
+  --request-max-delay 秒数   每次 HTTP 请求前的最大延迟时间
+  --post-min-delay 秒数      处理完每个帖子后的最小延迟时间
+  --post-max-delay 秒数      处理完每个帖子后的最大延迟时间
+  --file-min-delay 秒数      下载完每个文件后的最小延迟时间
+  --file-max-delay 秒数      下载完每个文件后的最大延迟时间
+  --request-jitter 秒数      每次请求额外增加的随机抖动时间 [0, N]
+  --max-retries 次数         每次请求/下载的最大重试次数（0 代表无限重试）
+  --retry-wait-time 秒数     每次重试之间的等待时间
+  --rate-limit-wait 秒数     当 Fantia 返回 HTTP 429 (被限流) 时需要等待的秒数
+  --interactive-429-threshold 次数
+                        连续遇到这么多次 429 报错后进行交互询问（设为 0 禁用询问并自动等待）
+  --proxy 代理                 例如 socks5://127.0.0.1:10808，http://proxy:8080，或传入 "direct" 禁用代理
+  --timeout 秒数             HTTP 请求超时时间
+  --user-agent 浏览器标识     自定义 User-Agent 请求头
 
-behavior:
-  --max-external-links N        skip writing .crawljob if more than N external links are found in a single post
-  --timeline-per-page N         page size for the timeline API (default 24)
-  --chunk-size BYTES            download chunk size (default 5 MiB)
-  --keep-partial-files          keep .part files on failed downloads so they can resume (default)
-  --no-keep-partial-files       delete .part files on failure instead
-  --skip-paid-content           mark posts with only paid content as complete (the default)
-  --include-paid-content        attempt to download paid content (overrides skip_paid_content in config)
+底层行为:
+  --max-external-links 数量  如果单个帖子中包含的外部链接数量超过该值，则跳过生成 .crawljob 文件
+  --timeline-per-page 数量   时间线 API 的单页数量（默认 24）
+  --chunk-size 字节          下载分块大小（默认 5 MiB）
+  --keep-partial-files          保留下载失败的临时分块 `.part` 文件以便续传（默认）
+  --no-keep-partial-files       下载失败时删除临时分块 `.part` 文件，不予保留
+  --skip-paid-content           将仅包含付费内容的帖子直接标记为已完成（默认）
+  --include-paid-content        尝试下载付费内容（会覆盖配置文件中的 skip_paid_content 设置）
   --per-post-output {full,summary}
-                                control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)
-  --rate-report                 print a download summary report from the SQLite database (--db) instead of downloading
+                        控制每个帖子的控制台输出：'full' 打印所有帖子的详细信息，'summary' 将每个帖子的信息压缩为一行输出（默认：full）
+  --rate-report                 仅从 SQLite 数据库（--db）中打印并展示下载统计报告，而不进行实际下载
+```
 ```
 
 ## 默认输出目录

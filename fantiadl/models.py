@@ -748,6 +748,14 @@ class FantiaDownloader:
                 request = self.session.get(url, stream=True, headers=headers, timeout=self.timeout)
                 request.raise_for_status()
                 
+                # Configure low-level socket timeout to prevent iter_content from hanging indefinitely
+                # when proxies switch nodes or connection stalls during stream transfer.
+                try:
+                    if request.raw and request.raw.connection and request.raw.connection.sock:
+                        request.raw.connection.sock.settimeout(self.timeout)
+                except Exception:
+                    pass
+                
                 # Check if server actually supports Range
                 if initial_size > 0 and request.status_code != 206:
                     self.output("Server doesn't support resume. Restarting from scratch...\n")
