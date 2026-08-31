@@ -30,6 +30,8 @@ class FantiaDlDatabase:
         # The table creation needs to include the new column for fresh databases
         self.cursor.execute("CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY, title TEXT, fanclub INTEGER, posted_at INTEGER, converted_at INTEGER, download_complete INTEGER, timestamp INTEGER, skip_paid_content INTEGER DEFAULT 1)")
         self.cursor.execute("CREATE TABLE IF NOT EXISTS post_contents (id INTEGER PRIMARY KEY, parent_post INTEGER, title TEXT, category TEXT, price INTEGER, currency TEXT, timestamp INTEGER, FOREIGN KEY(parent_post) REFERENCES posts(id))")
+        self.cursor.execute("CREATE TABLE IF NOT EXISTS crawl_states (crawl_key TEXT PRIMARY KEY, fanclub TEXT, next_page INTEGER, completed INTEGER, timestamp INTEGER)")
+        self.cursor.execute("CREATE TABLE IF NOT EXISTS crawl_post_metadata (crawl_key TEXT, post_id TEXT, page_number INTEGER, post_index INTEGER, posted_at TEXT, converted_at TEXT, matched_month INTEGER, error TEXT, timestamp INTEGER, PRIMARY KEY(crawl_key, post_id))")
 
         self.conn.commit()
 
@@ -61,7 +63,13 @@ class FantiaDlDatabase:
         self.execute("INSERT INTO post_contents VALUES (?, ?, ?, ?, ?, ?, ?)", (id, parent_post, title, category, price, price_unit, int(time.time())))
 
     def insert_url(self, url):
-        self.execute("INSERT INTO urls VALUES (?, ?)", (url, int(time.time())))
+        self.execute("INSERT OR IGNORE INTO urls VALUES (?, ?)", (url, int(time.time())))
+
+    def insert_crawl_post_metadata(self, crawl_key, post_id, page_number, post_index, posted_at, converted_at, matched_month, error=None):
+        self.execute(
+            "REPLACE INTO crawl_post_metadata (crawl_key, post_id, page_number, post_index, posted_at, converted_at, matched_month, error, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (crawl_key, str(post_id), page_number, post_index, posted_at, converted_at, int(matched_month), error, int(time.time()))
+        )
 
     # SELECT
 
@@ -74,6 +82,18 @@ class FantiaDlDatabase:
     def is_url_downloaded(self, url):
         return self.fetchone("SELECT timestamp FROM urls WHERE url = ?", (url,)) is not None
 
+    def find_crawl_state(self, crawl_key):
+        return self.fetchone("SELECT * FROM crawl_states WHERE crawl_key = ?", (crawl_key,))
+
+    def find_crawl_post_metadata(self, crawl_key, post_id):
+        return self.fetchone("SELECT * FROM crawl_post_metadata WHERE crawl_key = ? AND post_id = ?", (crawl_key, str(post_id)))
+
+    def get_crawl_matched_post_ids(self, crawl_key):
+        if self.conn is None:
+            return []
+        self.cursor.execute("SELECT post_id FROM crawl_post_metadata WHERE crawl_key = ? AND matched_month = 1 AND error IS NULL ORDER BY page_number, post_index", (crawl_key,))
+        return [row["post_id"] for row in self.cursor.fetchall()]
+
     # UPDATE
 
     def update_post_download_complete(self, id, download_complete=1, skip_paid_content=1):
@@ -81,3 +101,9 @@ class FantiaDlDatabase:
 
     def update_post_converted_at(self, id, converted_at):
         self.execute("UPDATE posts SET converted_at = ?, timestamp = ? WHERE id = ?", (converted_at, int(time.time()), id))
+
+    def update_crawl_state(self, crawl_key, fanclub, next_page, completed=0):
+        self.execute(
+            "REPLACE INTO crawl_states (crawl_key, fanclub, next_page, completed, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (crawl_key, str(fanclub), int(next_page), int(completed), int(time.time()))
+        )

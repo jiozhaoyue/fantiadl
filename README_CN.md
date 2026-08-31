@@ -1,108 +1,159 @@
-# FantiaDL (中文修改版)
-从 Fantia 粉丝俱乐部和帖子中下载媒体和其他数据。必须使用 `-c/--cookie` 参数直接提供会话 cookie，或者传递传统的 Netscape cookie 文件路径。请参阅[关于会话 Cookie](#关于会话-cookies)部分。
+# FantiaDL（中文修改版）
 
-**这是修改后的支持配置文件和调速功能的版本。**
+**返回英文版 README → [README.md](README.md)**
 
-```text
-用法: fantiadl [选项] url
+从 Fantia 粉丝俱乐部和帖子中下载媒体和其他数据。必须使用 `-c/--cookie` 参数直接提供会话 cookie，或者传递传统的 Netscape cookie 文件路径。请参阅[关于会话 Cookies](#关于会话-cookies) 部分。
 
-位置参数:
-  url                   粉丝俱乐部或帖子 URL
+本版本基于上游新增功能并做了深度集成，重点改动包括：
+- 更精细的延迟/重试控制（含 429 节奏调整）；
+- 优先使用 `config.json`、环境变量、CLI 参数的统一加载；
+- 灵活的目录与下载行为开关，兼容 `-o/--output-directory` 原语义；
+- 由 npm、pip 两种方式分发。
 
-选项:
-  -h, --help            显示此帮助消息并退出
+```
+usage: fantiadl [options] url
+
+positional arguments:
+  url                   fanclub 或 post URL
+
+options:
+  -h, --help            显示帮助信息并退出
   -c SESSION_COOKIE, --cookie SESSION_COOKIE
-                        _session_id cookie 或 cookies.txt
-  -q, --quiet           抑制输出
-  -v, --version         显示程序的版本号并退出
-  --db DB_PATH          用于跟踪帖子下载状态的数据库 (首次指定时创建表)
+                        _session_id cookie 或 cookies.txt 文件路径
+  -q, --quiet           静默输出
+  -v, --version         显示版本号并退出
+  --db DB_PATH          用于记录下载进度的数据库（首次指定时创建）
   --db-bypass-post-check
-                        如果在数据库中标记为已完成，则绕过检查帖子是否有新内容
-  --config CONFIG_FILE  配置文件路径 (默认: config.json)
+                        跳过对已标记完成的帖子的更新检查
+  -N, --non-interactive 无人值守模式；所有提示均返回默认值（适合 CI / 脚本）
 
-下载选项:
-  -i, --ignore-errors   在下载错误时继续
-  -l #, --limit #       限制每个粉丝俱乐部处理的帖子数量 (不含 -n)
+download options:
+  -i, --ignore-errors   下载出错时继续
+  -l #, --limit #       每个 fanclub 最多处理多少帖子（与 -n 互斥）
   -o OUTPUT_PATH, --output-directory OUTPUT_PATH
-                        下载到的目录
+                        下载目录（默认为当前目录）
   -s, --use-server-filenames
-                        使用服务器定义的文件名下载
+                        使用服务器端文件名
   -r, --mark-incomplete-posts
-                        在不完整的帖子目录中添加 .incomplete 文件
-  -m, --dump-metadata   将元数据存储到文件中 (包括粉丝俱乐部图标、封面和背景)
+                        对内容不完整的帖子写 .incomplete 标记
+  -m, --dump-metadata   保存 metadata.json（包含 fanclub 图标、封面、背景）
   -x, --parse-for-external-links
-                        解析帖子中的外部链接
+                        解析帖子正文中的外部链接
   -t, --download-thumbnail
                         下载帖子缩略图
   -f, --download-fanclubs
-                        下载所有关注的粉丝俱乐部的帖子
+                        下载关注的所有 fanclub（受 -l 限制）
   -p, --download-paid-fanclubs
-                        下载所有付费计划粉丝俱乐部的帖子
+                        下载所有付费计划的 fanclub（受 -l 限制）
   -n #, --download-new-posts #
-                        从您的粉丝俱乐部时间线下载指定数量的新帖子
+                        从时间线抓取最新 N 篇帖子
   -d %Y-%m, --download-month %Y-%m
-                        仅下载特定发布时间月份的帖子，例如 2007-08 (不含 -n)
+                        仅下载指定月份发布的帖子（可多次；与 -n 互斥）
   --exclude EXCLUDE_FILE
-                        包含要排除下载的文件名列表的文件
+                        提供不下载的文件名列表
+
+rate limiting and tuning:
+  --request-min-delay SECONDS   每次 HTTP 请求前的最小随机延迟
+  --request-max-delay SECONDS   每次 HTTP 请求前的最大随机延迟
+  --post-min-delay SECONDS      每个帖子处理完后最小随机延迟
+  --post-max-delay SECONDS      每个帖子处理完后最大随机延迟
+  --file-min-delay SECONDS      每个文件下载完后最小随机延迟
+  --file-max-delay SECONDS      每个文件下载完后最大随机延迟
+  --request-jitter SECONDS      每次请求额外追加的随机抖动 [0, N]
+  --max-retries N               每次请求/下载的最大重试次数（0 表示不限次数）
+  --retry-wait-time SECONDS     两次重试之间的等待时间
+  --rate-limit-wait SECONDS     收到 429 时限流等待时长
+  --interactive-429-threshold N 连续 N 次 429 后先询问你是否继续（0 禁用）
+  --proxy PROXY                 代理（socks5://127.0.0.1:10808 / http://proxy:8080 / direct）
+  --timeout SECONDS             HTTP 请求超时
+  --user-agent UA               自定义 UA
+
+behavior:
+  --max-external-links N        单帖外部链接超过该值即不再写入 .crawljob
+  --timeline-per-page N         时间线 API 每页数量（默认 24）
+  --chunk-size BYTES            下载分片大小（默认 5 MiB）
+  --keep-partial-files          下载失败时保留 .part 以便续传（默认）
+  --no-keep-partial-files       下载失败时立即删除 .part
+  --skip-paid-content           跳过付费栏内容并将帖子视为已完成（默认）
+  --include-paid-content        尝试下载付费内容（覆盖配置中的 skip_paid_content）
 ```
 
-## 新增功能：配置文件与延迟调速 (config.json)
-为了最小侵入地实现调速和参数保存，本版本支持直接从当前目录下的 `config.json` 加载参数。你不再需要编写长长的 bat 脚本，可以把所有配置写在里面。
+## 安装方式
 
-**配置示例 (`config.json`)：**
+### npm（推荐）
+
+```bash
+npm install -g fantiadl
+```
+
+只试跑一次的临时调用：
+
+```bash
+npx fantiadl --version
+```
+
+npm 安装时会自动确认 Python 是否可用（支持 `python` 和 `python3`，必要时尝试 `python -m ensurepip`），并安装 `requirements.txt` 里的依赖。若中途失败，可以按屏幕提示手动执行相应平台的 Python 安装命令。
+
+### pip / 源码方式
+
+```bash
+pip install -r requirements.txt
+python -m fantiadl --help
+```
+
+如需进一步封装为桌面应用或 pipx/pipx 分发，可直接在仓库里继续扩展。
+
+## 默认下载位置和规范组合
+
+如果未提供 `-o/--output-directory`，脚本会把所有产物保存到当前工作目录 **`./`**。相应的高质量推荐配置已经放进 `config.json.example`，复制为 `config.json` 后再修改最适合自己的项即可。
+
+`config.json` 支持新增字段的任何属性，常用示例：
+
 ```json
 {
   "cookie": "你的 _session_id",
-  "output_path": ".\\Download",
+  "output_path": ".",
   "use_server_filenames": true,
   "dump_metadata": true,
-  "ignore_errors": true,
-  "request_min_delay": 1,
-  "request_max_delay": 3,
-  "post_min_delay": 5,
-  "post_max_delay": 15,
-  "file_min_delay": 2,
-  "file_max_delay": 6,
-  "max_retries": 15
+  "proxy": "socks5://127.0.0.1:10808",
+  "skip_paid_content": true,
+  "request_min_delay": 0,
+  "request_max_delay": 0,
+  "max_retries": 3,
+  "non_interactive": false
 }
 ```
 
-**调速与网络参数说明：**
-你可以针对每个环节设置 `min` (最小) 和 `max` (最大) 随机等待时间（单位为秒）：
-- `request_min_delay` / `request_max_delay`: **每次发出 HTTP 网络请求之前**的随机等待时间。
-- `post_min_delay` / `post_max_delay`: **每次完整处理完一个帖子之后**的随机等待时间。
-- `file_min_delay` / `file_max_delay`: **每次成功下载完一个图片/视频/附件之后**的随机等待时间。
-- `max_retries`: 当遇到网络报错、代理断开等请求失败问题时，最大自动重试次数。默认为 `15`。设置为 `0` 可无限重试。
-- `retry_wait_time`: 每次网络请求失败后等待多少秒再重试。默认为 `3` 秒。
-- `timeout`: 每次 HTTP 请求在无响应时强制判定为断开的最大等待秒数。默认为 `30` 秒（可解决卡死或僵尸连接的问题）。
-- `proxy`: 代理设置。默认不填使用系统代理。填入 `"direct"` 则强制无视系统网络代理直连；也可填入 `"http://127.0.0.1:10809"` 等自定义代理。
-- `month_limit`: 仅下载指定发布时间月份的帖子，例如 `["2021-12"]`。为了按真正发布时间过滤，脚本会在收集列表时读取单篇 post API 的 `posted_at`，而不是使用 fanclub 列表卡片上的更新时间。
+通过 CLI 显式传入的参数总会覆盖配置文件中的同名字段。
 
-如果某环节不需要等待，可以将其对应的配置从文件里去掉或设为 `0`。
+### 环境变量
 
-> 注意：通过终端命令行传入的参数会覆盖 `config.json` 中的同名配置。
-
----
-
-要跟踪帖子的下载，请使用 `--db` 指定数据库路径，例如 `--db ~/fantiadl.db`。遇到已经存在的帖子内容下载时，它们将被跳过。当父帖子下的所有内容都被下载后，该帖子将在数据库中被标记为已完成。如果未来的请求发现基于时间戳帖子被修改过，则会检查新内容；你可以通过设置 `--db-bypass-post-check` 禁用此行为。
-
-使用 `-x` 解析外部链接时，会在你的根目录（由 `-o` 提供的目录或运行脚本的目录）中创建一个 .crawljob 文件，[JDownloader](http://jdownloader.org/)可以解析该文件。解析帖子时，链接将被追加并分配到其对应的帖子目录中以供下载。您可以手动将此文件导入 JDownloader (File -> Load Linkcontainer)，或设置 Folder Watch 插件来监视根目录中的 .crawljob 文件。
+| 变量 | 作用 |
+| --- | --- |
+| `FANTIADL_COOKIE` | `_session_id` cookie（或 cookies.txt 路径） |
+| `FANTIADL_OUTPUT_DIR` | 默认输出目录 |
+| `FANTIADL_PROXY` | 代理地址 |
+| `FANTIADL_USER_AGENT` | 覆盖 UA |
+| `FANTIADL_DB` | 数据库路径 |
+| `FANTIADL_NON_INTERACTIVE` | `1` 关闭所有交互 |
+| `FANTIADL_PYTHON` | 指定 npm 包装器中的 Python 解释器 |
 
 ## 关于会话 Cookies
-由于 Fantia 最近的改变，不再支持从命令行提供邮箱和密码登录。要登录，你必须使用 `-c/--cookie` 提供你的 Fantia 登录会话的 `_session_id` cookie。在你的浏览器中正常登录后，可以提取这个值并用于 FantiaDL。此值会过期，可能需要定期更新。
+
+由于 Fantia 最近的改动，命令行邮箱/密码登录方式已被禁用。你需要提供 `_session_id` cookie（浏览器登录 Fantia 后可在开发者工具中找到），它会随时间过期，需要定期更新。
 
 ### Mozilla Firefox
-1. 在 https://fantia.jp 上，按 Ctrl + Shift + I 打开开发者工具。
-2. 选择顶部的 Storage (存储) 选项卡。在侧边栏的 Cookies 标题下选择 https://fantia.jp。
-3. 找到 `_session_id` cookie 名称。点击该值以复制。
+1. 打开 https://fantia.jp，按 Ctrl + Shift + I 进入开发者工具。
+2. 选择 Storage（存储）面板 → Cookies → https://fantia.jp。
+3. 找到 `_session_id`，复制其值。
 
 ### Google Chrome
-1. 在 https://fantia.jp 上，按 Ctrl + Shift + I 打开 DevTools。
-2. 选择顶部的 Application (应用) 选项卡。在侧边栏的 Storage (存储) 标题下展开 Cookies 并选择 https://fantia.jp。
-3. 找到 `_session_id` cookie 名称。点击该值以复制。
+1. 打开 https://fantia.jp，按 Ctrl + Shift + I 打开开发者工具。
+2. 选择 Application 面板 → Storage → Cookies → https://fantia.jp。
+3. 复制 `_session_id` 的值。
 
 ### 第三方扩展 (cookies.txt)
-你也可以选择通过 `-c/--cookie` 传递传统 Netscape 格式的 cookies 文件路径，例如 `-c ~/cookies.txt`。使用类似 [cookies.txt](https://chrome.google.com/webstore/detail/cookiestxt/njabckikapfpffapmjgojcnbfjonfjfg) 的扩展程序，创建一个符合接受格式的文本文件：
+也可以通过 `-c/--cookie` 传递符合 Netscape 传统的 cookies 文件：
 
 ```
 # Netscape HTTP Cookie File
@@ -112,18 +163,21 @@
 fantia.jp	FALSE	/	FALSE	1595755239	_session_id	a1b2c3d4...
 ```
 
-只需要 `_session_id` cookie。
+只需提供 `_session_id` 这一条即可。
 
-## 下载 (原版命令)
-`pip install fantiadl`
-https://pypi.org/project/fantiadl/
+## 构建要求
 
-对于[新版本](https://github.com/bitbybyte/fantiadl/releases/latest)也提供了二进制文件。
-
-## 构建需求
- - Python >=3.7
- - requests
+ - Python >= 3.8
+ - requests[socks]
  - beautifulsoup4
 
 ## 路线图
- - 更健全的日志记录
+
+ - 更健壮的日志记录
+ - 元数据模板的完整可配置化
+ - 完整的速率报表
+ - macOS / Linux 单文件二进制
+
+## 许可
+
+MIT

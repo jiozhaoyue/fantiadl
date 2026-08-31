@@ -1,5 +1,31 @@
 # FantiaDL
+
+**[中文版 README](README_CN.md)**
+
 Download media and other data from Fantia fanclubs and posts. A session cookie must be provided with the -c/--cookie argument directly or by passing the path to a legacy Netscape cookies file. Please see the [About Session Cookies](#about-session-cookies) section.
+
+## Install
+
+Via npm (recommended — installs everything you need and exposes `fantiadl` on your PATH):
+
+```bash
+npm install -g fantiadl
+```
+
+To run once without installing globally:
+
+```bash
+npx fantiadl --version
+```
+
+Via pip / from source:
+
+```bash
+pip install -r requirements.txt
+python -m fantiadl --help
+```
+
+## Usage
 
 ```
 usage: fantiadl [options] url
@@ -13,15 +39,16 @@ options:
                         _session_id cookie or cookies.txt
   -q, --quiet           suppress output
   -v, --version         show program's version number and exit
-  --db DB_PATH          database to track post download state (creates tables when first specified)"
+  --db DB_PATH          database to track post download state (creates tables when first specified)
   --db-bypass-post-check
                         bypass checking a post for new content if it's marked as completed on the database
+  -N, --non-interactive never prompt for input; always use defaults (for unattended/CI runs)
 
 download options:
   -i, --ignore-errors   continue on download errors
   -l #, --limit #       limit the number of posts to process per fanclub (excludes -n)
   -o OUTPUT_PATH, --output-directory OUTPUT_PATH
-                        directory to download to
+                        directory to download to (defaults to the current directory)
   -s, --use-server-filenames
                         download using server defined filenames
   -r, --mark-incomplete-posts
@@ -41,15 +68,72 @@ download options:
                         download posts only from a specific posted_at month, e.g. 2007-08 (excludes -n)
   --exclude EXCLUDE_FILE
                         file containing a list of filenames to exclude from downloading
+
+rate limiting and tuning:
+  --request-min-delay SECONDS   minimum delay before each HTTP request
+  --request-max-delay SECONDS   maximum delay before each HTTP request
+  --post-min-delay SECONDS      minimum delay after each post is processed
+  --post-max-delay SECONDS      maximum delay after each post is processed
+  --file-min-delay SECONDS      minimum delay after each file download
+  --file-max-delay SECONDS      maximum delay after each file download
+  --request-jitter SECONDS      extra random jitter [0, N] added to every request
+  --max-retries N               max retries per request/download (0 = unlimited)
+  --retry-wait-time SECONDS     sleep between retry attempts
+  --rate-limit-wait SECONDS     how long to sleep when Fantia returns HTTP 429
+  --interactive-429-threshold N ask before sleeping after this many consecutive 429s (0 disables prompting)
+  --proxy PROXY                 e.g. socks5://127.0.0.1:10808, http://proxy:8080 or "direct" to disable
+  --timeout SECONDS             HTTP timeout
+  --user-agent UA               custom User-Agent header
+
+behavior:
+  --max-external-links N        skip writing .crawljob if more than N external links are found in a single post
+  --timeline-per-page N         page size for the timeline API (default 24)
+  --chunk-size BYTES            download chunk size (default 5 MiB)
+  --keep-partial-files          keep .part files on failed downloads so they can resume (default)
+  --no-keep-partial-files       delete .part files on failure instead
+  --skip-paid-content           mark posts with only paid content as complete (the default)
+  --include-paid-content        attempt to download paid content (overrides skip_paid_content in config)
 ```
 
-To track post downloads, specify a database path using `--db`, e.g. `--db ~/fantiadl.db`. When existing post content downloads are encountered, they will be skipped over. When all post contents under a parent post have been downloaded, the post will be marked complete on the database. If future requests to download a post indicate the post was modified based on its timestamp, new contents will be checked for; this behavior can be disabled by setting `--db-bypass-post-check`.
+## Default output directory
 
-Month filtering uses the single post API's `posted_at` value, not the fanclub list card date. The list card date can reflect the post's last conversion/update time, so filtering by published month requires extra API reads while collecting fanclub posts.
+If `-o/--output-directory` is omitted, all downloads land in the current working directory (`./`).
 
-When parsing for external links using `-x`, a .crawljob file is created in your root directory (either the directory provided with `-o` or the directory the script is being run from) that can be parsed by [JDownloader](http://jdownloader.org/). As posts are parsed, links will be appended and assigned their appropriate post directories for download. You can import this file manually into JDownloader (File -> Load Linkcontainer) or setup the Folder Watch plugin to watch your root directory for .crawljob files.
+To change the default globally, set the `FANTIADL_OUTPUT_DIR` environment variable.
+
+## Configuration file
+
+By default FantiaDL reads `config.json` from the current working directory. Point `--config` somewhere else to override. Any key in the file maps directly onto a command line argument (dashes become underscores). A ready-made starting point is provided as `config.json.example` in the repository root — copy it and edit the values you need.
+
+```json
+{
+  "cookie": "your _session_id",
+  "output_path": ".",
+  "use_server_filenames": true,
+  "dump_metadata": true,
+  "proxy": "socks5://127.0.0.1:10808",
+  "skip_paid_content": true,
+  "request_min_delay": 0,
+  "request_max_delay": 0,
+  "max_retries": 3,
+  "non_interactive": false
+}
+```
+
+### Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `FANTIADL_COOKIE` | `_session_id` cookie (or path to a cookies.txt file) |
+| `FANTIADL_OUTPUT_DIR` | Default download directory |
+| `FANTIADL_PROXY` | Proxy URL |
+| `FANTIADL_USER_AGENT` | Override User-Agent header |
+| `FANTIADL_DB` | Default database path |
+| `FANTIADL_NON_INTERACTIVE` | `1` to suppress all prompts |
+| `FANTIADL_PYTHON` | (npm wrapper only) Override which Python interpreter to use |
 
 ## About Session Cookies
+
 Due to recent changes imposed by Fantia, providing an email and password to login from the command line is no longer supported. In order to login, you will need to provide the `_session_id` cookie for your Fantia login session using -c/--cookie. After logging in normally on your browser, this value can then be extracted and used with FantiaDL. This value expires and may need to be updated with some regularity.
 
 ### Mozilla Firefox
@@ -63,7 +147,7 @@ Due to recent changes imposed by Fantia, providing an email and password to logi
 3. Locate the `_session_id` cookie name. Click on the value to copy it.
 
 ### Third-Party Extensions (cookies.txt)
-You also have the option of passing the path to a legacy Netscape format cookies file with -c/--cookie, e.g. `-c ~/cookies.txt`. Using an extension like [cookies.txt](https://chrome.google.com/webstore/detail/cookiestxt/njabckikapfpffapmjgojcnbfjonfjfg), create a text file matching the accepted format:
+You may instead pass a legacy Netscape cookies file with -c/--cookie, e.g. `-c ~/cookies.txt`. Using an extension like [cookies.txt](https://chrome.google.com/webstore/detail/cookiestxt/njabckikapfpffapmjgojcnbfjonfjfg), create a text file matching the accepted format:
 
 ```
 # Netscape HTTP Cookie File
@@ -75,16 +159,19 @@ fantia.jp	FALSE	/	FALSE	1595755239	_session_id	a1b2c3d4...
 
 Only the `_session_id` cookie is required.
 
-## Download
-`pip install fantiadl`
-https://pypi.org/project/fantiadl/
-
-Binaries are also provided for [new releases](https://github.com/bitbybyte/fantiadl/releases/latest).
-
 ## Build Requirements
- - Python >=3.7
+
+ - Python >= 3.8
  - requests[socks]
  - beautifulsoup4
 
 ## Roadmap
+
  - More robust logging
+ - Optional metadata accompanying downloaded files
+ - Rate-limit dashboards (`--rate-report`)
+ - macOS / Linux single-file binaries
+
+## License
+
+MIT

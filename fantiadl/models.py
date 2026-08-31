@@ -10,6 +10,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import unquote
 from urllib.parse import urljoin
 from urllib.parse import urlparse
+import hashlib
 import http.cookiejar
 import json
 import math
@@ -22,6 +23,7 @@ import traceback
 
 from .__version__ import __version__
 from .db import FantiaDlDatabase
+from . import prompt as _prompt_mod
 
 FANTIA_URL_RE = re.compile(r"(?:https?://(?:(?:www\.)?(?:fantia\.jp/(fanclubs|posts)/)))([0-9]+)")
 EXTERNAL_LINKS_RE = re.compile(r"(?:[\s]+)?((?:(?:https?://)?(?:(?:www\.)?(?:mega\.nz|mediafire\.com|(?:drive|docs)\.google\.com|youtube.com|dropbox.com)\/))[^\s]+)")
@@ -44,7 +46,7 @@ POST_URL = "https://fantia.jp/posts/{}"
 POSTS_URL = "https://fantia.jp/posts"
 POST_RELATIVE_URL = "/posts/"
 
-TIMELINES_API = "https://fantia.jp/api/v1/me/timelines/posts?page={}&per=24"
+TIMELINES_API = "https://fantia.jp/api/v1/me/timelines/posts?page={}&per={}"
 
 USER_AGENT = "fantiadl/{}".format(__version__)
 
@@ -67,7 +69,9 @@ class FantiaClub:
 
 
 class FantiaDownloader:
-    def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_bypass_post_check=False, request_min_delay=0, request_max_delay=0, post_min_delay=0, post_max_delay=0, file_min_delay=0, file_max_delay=0, max_retries=15, proxy=None, timeout=30, retry_wait_time=3, skip_paid_content=True):
+    def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_bypass_post_check=False, request_min_delay=0, request_max_delay=0, post_min_delay=0, post_max_delay=0, file_min_delay=0, file_max_delay=0, max_retries=15, proxy=None, timeout=30, retry_wait_time=3, skip_paid_content=True,
+                 interactive_429_threshold=3, rate_limit_wait=180, max_external_links=0, user_agent=None, timeline_per_page=24, interactive=True,
+                 request_jitter=0, per_post_output=None, keep_partial_files=True):
         # self.email = email
         # self.password = password
         self.session_arg = session_arg
@@ -112,6 +116,20 @@ class FantiaDownloader:
         self.skip_paid_content = skip_paid_content
         self.post_metadata_cache = {}
 
+        # Interactive prompt controls
+        self.interactive_429_threshold = max(0, int(interactive_429_threshold))
+        self.rate_limit_wait = max(0, float(rate_limit_wait))
+        self._consecutive_429 = 0
+        self.interactive = bool(interactive)
+
+        # Misc tunables
+        self.max_external_links = max(0, int(max_external_links))
+        self.user_agent = user_agent  # None -> default UA
+        self.timeline_per_page = max(1, int(timeline_per_page))
+        self.request_jitter = max(0.0, float(request_jitter))
+        self.per_post_output = per_post_output  # None, or "summary" to reduce verbosity
+        self.keep_partial_files = bool(keep_partial_files)
+
         self.initialize_session()
         self.login()
         self.create_exclusions()
@@ -147,23 +165,27 @@ class FantiaDownloader:
             else:
                 self.session.proxies = {"http": self.proxy, "https": self.proxy}
 
-        self.session.headers.update({"User-Agent": USER_AGENT})
-        # Using a very high retry count to survive network outages / proxy switching
+        self.session.headers.update({"User-Agent": self.user_agent or USER_AGENT})
+        # Note: 429 is excluded here — rate limiting is handled at the application
+        # level so we can ask the user before burning retries.
         retries = Retry(
             total=self.max_retries,
             connect=self.max_retries,
             read=self.max_retries,
-            status_forcelist=[408, 429, 500, 502, 503, 504, 507, 508],
-            backoff_factor=0, # Removed the exponential backoff delay at the urllib3 level
+            status_forcelist=[408, 500, 502, 503, 504, 507, 508],
+            backoff_factor=0,
             raise_on_status=True
         )
         self.session.mount("http://", HTTPAdapter(max_retries=retries))
         self.session.mount("https://", HTTPAdapter(max_retries=retries))
 
-        # Wrap requests to inject delay
+        # Wrap requests to inject delay (and optional jitter)
         original_request = self.session.request
         def _delayed_request(method, url, **kwargs):
             self._sleep(self.request_min_delay, self.request_max_delay, reason="before HTTP request")
+            if self.request_jitter > 0:
+                import random as _rand
+                time.sleep(_rand.uniform(0, self.request_jitter))
             return original_request(method, url, **kwargs)
         self.session.request = _delayed_request
 
@@ -340,13 +362,14 @@ class FantiaDownloader:
 
     def download_new_posts(self, post_limit=24):
         all_new_post_ids = []
-        total_pages = math.ceil(post_limit / 24)
+        per_page = self.timeline_per_page
+        total_pages = math.ceil(post_limit / per_page)
         page_number = 1
         has_next = True
         self.output("Downloading {} new posts...\n".format(post_limit))
 
         while has_next and not len(all_new_post_ids) >= post_limit:
-            response = self._robust_request("GET", TIMELINES_API.format(page_number))
+            response = self._robust_request("GET", TIMELINES_API.format(page_number, per_page))
             response.raise_for_status()
             json_response = json.loads(response.text)
 
@@ -385,11 +408,35 @@ class FantiaDownloader:
                     response = self.session.head(url, **kwargs)
                 else:
                     response = getattr(self.session, method.lower())(url, **kwargs)
-                
+
+                # Application-level rate-limit handling: ask the user when the
+                # server-start throttling us instead of silently burning through
+                # urllib3 retries (which would quickly exhaust and abort).
+                if response.status_code == 429:
+                    self._consecutive_429 += 1
+                    attempt += 1
+                    self.output("\n[RATE LIMIT] HTTP 429 Too Many Requests ({} consecutive).\n".format(self._consecutive_429))
+                    if self.interactive and self.interactive_429_threshold > 0 and self._consecutive_429 >= self.interactive_429_threshold:
+                        should_continue = _prompt_mod.ask(
+                            "Fantia is rate-limiting requests. Keep waiting? (Default: continue)",
+                            default=True,
+                        )
+                        if should_continue:
+                            self._consecutive_429 = 0  # Reset since user confirmed
+                        else:
+                            raise SystemExit("Aborted by user due to persistent rate limiting.")
+                    self.output("[SLEEP] Sleeping {}s before retrying...\n".format(self.rate_limit_wait))
+                    time.sleep(self.rate_limit_wait)
+                    if self.max_retries and attempt >= self.max_retries:
+                        raise Exception("Max retries reached after rate limiting.")
+                    continue
+
+                self._consecutive_429 = 0
+
                 # If there's content to evaluate, touching .content or .text will trigger the chunked read,
                 # which can throw ChunkedEncodingError if the connection is cut halfway through parsing HTML.
-                _ = response.content 
-                
+                _ = response.content
+
                 return response
             except requests.exceptions.RequestException as e:
                 attempt += 1
@@ -402,16 +449,17 @@ class FantiaDownloader:
                     self.output("[ERROR] Max retries reached for request.\n")
                     raise
 
-    def fetch_post_metadata(self, post_id):
+    def fetch_post_metadata(self, post_id, csrf_token=None):
         """Fetch a post's API metadata without downloading its contents."""
         post_id = str(post_id)
         if post_id in self.post_metadata_cache:
             return self.post_metadata_cache[post_id]
 
-        post_html_response = self._robust_request("GET", POST_URL.format(post_id))
-        post_html_response.raise_for_status()
-        post_html = BeautifulSoup(post_html_response.text, "html.parser")
-        csrf_token = post_html.select_one("meta[name=\"csrf-token\"]")["content"]
+        if csrf_token is None:
+            post_html_response = self._robust_request("GET", POST_URL.format(post_id))
+            post_html_response.raise_for_status()
+            post_html = BeautifulSoup(post_html_response.text, "html.parser")
+            csrf_token = post_html.select_one("meta[name=\"csrf-token\"]")["content"]
 
         response = self._robust_request("GET", POST_API.format(post_id), headers={
             "X-CSRF-Token": csrf_token,
@@ -421,6 +469,20 @@ class FantiaDownloader:
         post_json = json.loads(response.text)["post"]
         self.post_metadata_cache[str(post_json["id"])] = post_json
         return post_json
+
+    def build_fanclub_crawl_key(self, fanclub):
+        payload = {
+            "fanclub": str(fanclub.id),
+            "month_limits": sorted(f"{year:04d}-{month:02d}" for year, month in self.month_limits),
+        }
+        digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+        return f"fanclub_posts:{digest}"
+
+    def _row_get(self, row, key, default=None):
+        try:
+            return row[key]
+        except (KeyError, IndexError, TypeError):
+            return default
 
     def fetch_fanclub_posts(self, fanclub):
         """Iterate over a fanclub's HTML pages to fetch all post IDs."""
@@ -432,17 +494,41 @@ class FantiaDownloader:
             oldest_month_start = dt(oldest_year, oldest_month, 1)
 
         self.output("Collecting fanclub posts...\n")
+        crawl_key = None
+        matched_post_ids = set()
+        if self.month_limits:
+            months = ", ".join(f"{year:04d}-{month:02d}" for year, month in self.month_limits)
+            self.output(f"Filtering by post published month: {months}\n")
+            if self.db.conn:
+                crawl_key = self.build_fanclub_crawl_key(fanclub)
+                state = self.db.find_crawl_state(crawl_key)
+                all_posts = self.db.get_crawl_matched_post_ids(crawl_key)
+                matched_post_ids = set(all_posts)
+                if state and self._row_get(state, "completed"):
+                    self.output(f"Found completed fanclub collection cache. Collected {len(all_posts)} posts.\n")
+                    return all_posts
+                if state:
+                    page_number = max(1, int(self._row_get(state, "next_page", 1) or 1))
+                    self.output(f"Resuming fanclub collection from page {page_number} ({len(all_posts)} matched cached).\n")
         while True:
+            if crawl_key:
+                self.db.update_crawl_state(crawl_key, fanclub.id, page_number, completed=0)
             response = self._robust_request("GET", FANCLUB_POSTS_HTML.format(fanclub.id, page_number))
             response.raise_for_status()
             response_page = BeautifulSoup(response.text, "html.parser")
             posts = response_page.select("div.post")
+            csrf_node = response_page.select_one("meta[name=\"csrf-token\"]")
+            csrf_token = csrf_node["content"] if csrf_node else None
             new_post_ids = []
             stop_after_page = False
-            for post in posts:
+            if self.month_limits and posts:
+                self.output(f"Checking fanclub page {page_number} ({len(posts)} posts, {len(all_posts)} matched so far)...\n")
+            for post_index, post in enumerate(posts, start=1):
                 link = post.select_one("a.link-block")["href"]
                 post_id = link.lstrip(POST_RELATIVE_URL)
                 if self.month_limits:
+                    if post_index == 1 or post_index % 10 == 0:
+                        self.output(f"  Checking post metadata {post_index}/{len(posts)} on page {page_number}...\n")
                     date_node = post.select_one(".post-date .mr-5") or post.select_one(".post-date")
                     if date_node:
                         card_date = dt.strptime(date_node.text.strip(), "%Y-%m-%d %H:%M")
@@ -450,23 +536,49 @@ class FantiaDownloader:
                             stop_after_page = True
                             continue
                     try:
-                        post_metadata = self.fetch_post_metadata(post_id)
-                        posted_at = parsedate_to_datetime(post_metadata["posted_at"])
+                        cached_metadata = self.db.find_crawl_post_metadata(crawl_key, post_id) if crawl_key else None
+                        if cached_metadata:
+                            if self._row_get(cached_metadata, "error"):
+                                continue
+                            posted_at_string = self._row_get(cached_metadata, "posted_at")
+                            matched_month = bool(self._row_get(cached_metadata, "matched_month"))
+                        else:
+                            post_metadata = self.fetch_post_metadata(post_id, csrf_token=csrf_token)
+                            posted_at_string = post_metadata["posted_at"]
+                            posted_at = parsedate_to_datetime(posted_at_string)
+                            matched_month = (posted_at.year, posted_at.month) in self.month_limits
+                            if crawl_key:
+                                self.db.insert_crawl_post_metadata(
+                                    crawl_key,
+                                    post_id,
+                                    page_number,
+                                    post_index,
+                                    posted_at_string,
+                                    post_metadata.get("converted_at"),
+                                    int(matched_month),
+                                )
                     except Exception as e:
                         if self.continue_on_error:
                             self.output(f"Encountered an error checking post date for {post_id}. Skipping... ({e})\n")
+                            if crawl_key:
+                                self.db.insert_crawl_post_metadata(crawl_key, post_id, page_number, post_index, None, None, 0, error=str(e))
                             traceback.print_exc()
                             continue
                         raise
-                    if (posted_at.year, posted_at.month) in self.month_limits:
+                    if matched_month and post_id not in matched_post_ids:
                         new_post_ids.append(post_id)
+                        matched_post_ids.add(post_id)
                 else:
                     new_post_ids.append(post_id)
             all_posts += new_post_ids
             if not posts or stop_after_page:
+                if crawl_key:
+                    self.db.update_crawl_state(crawl_key, fanclub.id, page_number, completed=1)
                 self.output("Collected {} posts.\n".format(len(all_posts)))
                 return all_posts
             else:
+                if crawl_key:
+                    self.db.update_crawl_state(crawl_key, fanclub.id, page_number + 1, completed=0)
                 page_number += 1
 
     def perform_download(self, url, filepath, use_server_filename=False, append_server_extension=False):
@@ -586,7 +698,14 @@ class FantiaDownloader:
         except Exception as e:
             self.output("\n[ERROR] Connection broken or network error during file download: {}\n".format(e))
             if os.path.exists(incomplete_filename):
-                self.output(f"Leaving partial file {incomplete_filename} to be resumed next time.\n")
+                if self.keep_partial_files:
+                    self.output(f"Leaving partial file {incomplete_filename} to be resumed next time.\n")
+                else:
+                    try:
+                        os.remove(incomplete_filename)
+                        self.output(f"Removed partial file {incomplete_filename} (keep_partial_files=False).\n")
+                    except OSError:
+                        pass
             raise  # Re-raise so the post-level error handler can catch it or retry it
             
         if downloaded != file_size_total:
@@ -790,6 +909,9 @@ class FantiaDownloader:
     def parse_external_links(self, post_description, post_directory):
         """Parse the post description for external links, e.g. Mega and Google Drive links."""
         link_matches = EXTERNAL_LINKS_RE.findall(post_description)
+        if self.max_external_links and len(link_matches) > self.max_external_links:
+            self.output("Skipping external link collection: found {} links but max_external_links is {}.\n".format(len(link_matches), self.max_external_links))
+            return
         if link_matches:
             self.output("Found {} external link(s) in post. Saving...\n".format(len(link_matches)))
             build_crawljob(link_matches, self.directory, post_directory)

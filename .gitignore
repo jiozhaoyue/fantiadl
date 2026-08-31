@@ -127,3 +127,11 @@ ENV/
 *.db
 
 tests
+
+# AI assistant / Trellis metadata (never push to public forks)
+.agents/
+.trellis/
+.claude/
+.cursor/
+.dsh/
+.zcode/

@@ -13,9 +13,11 @@ import os
 try:
     from .models import FantiaDownloader, FantiaClub, FANTIA_URL_RE
     from .__version__ import __version__
+    from . import prompt as _prompt_mod
 except ImportError:
     from models import FantiaDownloader, FantiaClub, FANTIA_URL_RE
     from __version__ import __version__
+    import prompt as _prompt_mod
 
 __author__ = "bitbybyte"
 __copyright__ = "Copyright 2024 bitbybyte"
@@ -57,8 +59,34 @@ dl_group.add_argument("-n", "--download-new-posts", dest="download_new_posts", m
 dl_group.add_argument("-d", "--download-month", dest="month_limit", action="append", metavar="%Y-%m", help="download posts only from specific posted_at months, e.g. 2007-08 or 200708. Can be specified multiple times (excludes -n)")
 dl_group.add_argument("--exclude", dest="exclude_file", metavar="EXCLUDE_FILE", help="file containing a list of filenames to exclude from downloading")
 cmdl_parser.add_argument("--config", dest="config_file", default="config.json", help="path to config file (default: config.json)")
+cmdl_parser.add_argument("--non-interactive", "-N", action="store_true", dest="non_interactive", help="never prompt for input; always use defaults (useful for unattended/CI runs)")
 
-cmdl_opts = cmdl_parser.parse_args()
+rate_group = cmdl_parser.add_argument_group("rate limiting and tuning")
+rate_group.add_argument("--request-min-delay", dest="request_min_delay", type=float, default=0, help="minimum delay (seconds) before each HTTP request")
+rate_group.add_argument("--request-max-delay", dest="request_max_delay", type=float, default=0, help="maximum delay (seconds) before each HTTP request")
+rate_group.add_argument("--post-min-delay", dest="post_min_delay", type=float, default=0, help="minimum delay (seconds) after each post is processed")
+rate_group.add_argument("--post-max-delay", dest="post_max_delay", type=float, default=0, help="maximum delay (seconds) after each post is processed")
+rate_group.add_argument("--file-min-delay", dest="file_min_delay", type=float, default=0, help="minimum delay (seconds) after each file download")
+rate_group.add_argument("--file-max-delay", dest="file_max_delay", type=float, default=0, help="maximum delay (seconds) after each file download")
+rate_group.add_argument("--request-jitter", dest="request_jitter", type=float, default=0, help="add extra random jitter [0, N] seconds to every request delay")
+rate_group.add_argument("--max-retries", dest="max_retries", type=int, default=15, help="max retries per request/download (0 = unlimited)")
+rate_group.add_argument("--retry-wait-time", dest="retry_wait_time", type=float, default=3, help="sleep between retry attempts in seconds")
+rate_group.add_argument("--rate-limit-wait", dest="rate_limit_wait", type=float, default=180, help="sleep duration in seconds whenever we're rate-limited (HTTP 429)")
+rate_group.add_argument("--interactive-429-threshold", dest="interactive_429_threshold", type=int, default=3, help="ask the user after this many consecutive 429 responses (0 disables prompting)")
+rate_group.add_argument("--proxy", dest="proxy", default=None, help="HTTP/S proxy (e.g. socks5://127.0.0.1:10808 or http://proxy:8080); 'direct' disables proxies entirely")
+rate_group.add_argument("--timeout", dest="timeout", type=float, default=30, help="HTTP timeout in seconds")
+rate_group.add_argument("--user-agent", dest="user_agent", default=None, help="override the HTTP User-Agent header")
+
+behavior_group = cmdl_parser.add_argument_group("behavior")
+behavior_group.add_argument("--max-external-links", dest="max_external_links", type=int, default=0, help="if a post contains more external links than this, skip writing them to the .crawljob file (0 = unlimited)")
+behavior_group.add_argument("--timeline-per-page", dest="timeline_per_page", type=int, default=24, help="page size for the /me/timelines/posts API used by --download-new-posts")
+behavior_group.add_argument("--chunk-size", dest="chunk_size", type=int, default=1024 * 1024 * 5, help="download chunk size in bytes (default 5 MiB)")
+behavior_group.add_argument("--keep-partial-files", action="store_true", default=True, dest="keep_partial_files", help="keep .part files when a download fails so it can be resumed (default)")
+behavior_group.add_argument("--no-keep-partial-files", action="store_false", dest="keep_partial_files", help="delete .part files on download failure")
+behavior_group.add_argument("--skip-paid-content", action="store_true", default=None, dest="skip_paid_content", help="skip content locked behind paid plans (keeps mark as complete). Overrides config.json.")
+behavior_group.add_argument("--include-paid-content", action="store_false", dest="skip_paid_content", help="attempt to download paid content (overrides skip_paid_content in config).")
+
+cmdl_opts = None
 
 def load_config(args):
     config_path = args.config_file
@@ -77,8 +105,28 @@ def load_config(args):
 
 def main():
     global cmdl_opts
+    if cmdl_opts is None:
+        cmdl_opts = cmdl_parser.parse_args()
     cmdl_opts = load_config(cmdl_opts)
-    
+
+    # Environment fallbacks: config.json > env vars > defaults.
+    env_mapping = [
+        ("session_arg", "FANTIADL_COOKIE"),
+        ("output_path", "FANTIADL_OUTPUT_DIR"),
+        ("proxy", "FANTIADL_PROXY"),
+        ("user_agent", "FANTIADL_USER_AGENT"),
+        ("db_path", "FANTIADL_DB"),
+    ]
+    for attr, env_name in env_mapping:
+        if getattr(cmdl_opts, attr, None) in (None, "") and os.environ.get(env_name):
+            setattr(cmdl_opts, attr, os.environ[env_name])
+
+    # Non-interactive mode: CLI flag > config.json > FANTIADL_NON_INTERACTIVE env var
+    non_interactive = bool(getattr(cmdl_opts, "non_interactive", False))
+    if os.environ.get("FANTIADL_NON_INTERACTIVE", "").lower() in ("1", "true", "yes", "on"):
+        non_interactive = True
+    _prompt_mod.set_non_interactive(non_interactive)
+
     session_arg = cmdl_opts.session_arg or getattr(cmdl_opts, "cookie", None)
     email = cmdl_opts.email
     password = cmdl_opts.password
@@ -90,6 +138,8 @@ def main():
         sys.exit("Error: No valid input provided")
 
     if not session_arg:
+        if non_interactive:
+            sys.exit("Error: No session cookie provided (and running in non-interactive mode)")
         session_arg = input("Fantia session cookie (_session_id or cookies.txt path): ")
 
     # if cmdl_opts.netrc:
@@ -111,7 +161,7 @@ def main():
             dump_metadata=cmdl_opts.dump_metadata,
             parse_for_external_links=cmdl_opts.parse_for_external_links,
             download_thumb=cmdl_opts.download_thumb,
-            directory=cmdl_opts.output_path,
+            directory=cmdl_opts.output_path or ".",
             quiet=cmdl_opts.quiet,
             continue_on_error=cmdl_opts.continue_on_error,
             use_server_filenames=cmdl_opts.use_server_filenames,
@@ -120,7 +170,7 @@ def main():
             exclude_file=cmdl_opts.exclude_file,
             db_path=cmdl_opts.db_path,
             db_bypass_post_check=cmdl_opts.db_bypass_post_check,
-            # Rate limiting parameters
+            interactive=not getattr(cmdl_opts, "non_interactive", False),
             request_min_delay=getattr(cmdl_opts, "request_min_delay", 0),
             request_max_delay=getattr(cmdl_opts, "request_max_delay", 0),
             post_min_delay=getattr(cmdl_opts, "post_min_delay", 0),
@@ -131,7 +181,15 @@ def main():
             proxy=getattr(cmdl_opts, "proxy", None),
             timeout=getattr(cmdl_opts, "timeout", 30),
             retry_wait_time=getattr(cmdl_opts, "retry_wait_time", 3),
-            skip_paid_content=getattr(cmdl_opts, "skip_paid_content", True)
+            skip_paid_content=getattr(cmdl_opts, "skip_paid_content", True),
+            request_jitter=getattr(cmdl_opts, "request_jitter", 0),
+            interactive_429_threshold=getattr(cmdl_opts, "interactive_429_threshold", 3),
+            rate_limit_wait=getattr(cmdl_opts, "rate_limit_wait", 180),
+            max_external_links=getattr(cmdl_opts, "max_external_links", 0),
+            user_agent=getattr(cmdl_opts, "user_agent", None),
+            timeline_per_page=getattr(cmdl_opts, "timeline_per_page", 24),
+            keep_partial_files=getattr(cmdl_opts, "keep_partial_files", True),
+            per_post_output=getattr(cmdl_opts, "per_post_output", None),
         )
         if getattr(cmdl_opts, "download_fanclubs", False):
             try:
