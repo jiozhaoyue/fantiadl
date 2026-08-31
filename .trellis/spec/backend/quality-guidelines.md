@@ -45,6 +45,20 @@ single quotes, 4-space indent, snake_case.
 - Module-level compiled regexes and URL constants (`XXX_API`).
 - Public methods get at least a one-line docstring.
 - Keep 429 handling out of urllib3 Retry — handle at app level.
+- **CLI flag defaults must match `FantiaDownloader.__init__` defaults.**
+  `--skip-paid-content` uses `action="store_true", default=True` so the
+  downloader never receives `None` for a bool it later coerces with `int()`.
+  Any store_true flag whose value flows into `int()`/`bool()` logic needs a
+  real default, not `None`.
+- **`load_config` precedence is CLI > config.json > defaults.** Implementation
+  compares current value against `cmdl_parser.get_default(dest)`; keys not on
+  the parser (e.g. `cookie` alias for `session_arg`) are always applied.
+  Never regress to unconditional `setattr` — it breaks CLI-over-config.
+- **npm packaging**: `package.json` `files` must include `requirements.txt`
+  (postinstall reads it), and must exclude bytecode via
+  `!**/__pycache__/**` + `!**/*.py[cod]` (root `.npmignore` does NOT apply
+  inside a `files` whitelist). Verify with `npm pack --dry-run` before
+  publishing.
 
 ---
 

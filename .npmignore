@@ -1,0 +1,16 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Development / test files
+tests/
+.trellis/
+.history/
+.venv/
+venv/
+env/
+
+# Config / metadata not needed in the npm tarball
+config.json
+*.db
+*.log

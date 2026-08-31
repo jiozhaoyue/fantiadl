@@ -30,9 +30,12 @@
     "bin/",
     "scripts/",
     "fantiadl/",
+    "requirements.txt",
     "README.md",
     "README_CN.md",
     "LICENSE",
-    "config.json.example"
+    "config.json.example",
+    "!**/__pycache__/**",
+    "!**/*.py[cod]"
   ]
 }

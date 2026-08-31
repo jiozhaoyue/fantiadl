@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  python-tests:
+    name: Python tests (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile check
+        run: python -m compileall -q fantiadl tests
+
+      - name: Run tests
+        run: python -m unittest discover tests -v
+
+      - name: CLI help smoke test
+        run: python -m fantiadl --help
+
+  npm-package:
+    name: npm package sanity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install package (runs postinstall → pip install)
+        run: npm install --no-audit --no-fund
+
+      - name: Version consistency check
+        run: |
+          PY_VER=$(python -c "exec(open('fantiadl/__version__.py').read()); print(__version__)")
+          NPM_VER=$(node -p "require('./package.json').version")
+          echo "python: $PY_VER, npm: $NPM_VER"
+          if [ "$PY_VER" != "$NPM_VER" ]; then
+            echo "::error::Version mismatch between __version__.py and package.json"
+            exit 1
+          fi
+
+      - name: CLI smoke test via npx
+        run: npx fantiadl --version

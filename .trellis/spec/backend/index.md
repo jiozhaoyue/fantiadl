@@ -47,12 +47,18 @@ Before writing code in the `fantiadl/` package, confirm:
 
 ## Quality Check (post-implementation)
 
-- `python -m unittest tests.test_month_filter -v` passes.
-- `python -m py_compile fantiadl/*.py` clean.
+- `python -m unittest discover tests -v` passes (CI runs this on 3.8/3.10/3.12).
+- `python -m compileall -q fantiadl tests` clean.
 - `python -m fantiadl --help` shows the new flag in the right group.
 - Bilingual READMEs updated in the same commit.
 - `--rate-report` / `--dir-template` / `--per-post-output` behavior verified
   (rate-report must work standalone: `python -m fantiadl --rate-report --db x.db`).
+- New CLI flag with a real run when touching download paths:
+  `python -m fantiadl -n 1 --output-directory .test_download --config config.json --non-interactive`
+  (unit tests bypass `__init__` and miss None-coercion bugs).
+- Version bump touches BOTH `__version__.py` and `package.json` (CI enforces
+  equality). Before npm publish: `npm pack --dry-run` shows no `__pycache__`
+  and includes `requirements.txt`.
 
 ---
 

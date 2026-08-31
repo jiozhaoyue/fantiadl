@@ -136,7 +136,10 @@ tests/__pycache__/
 .cursor/
 .dsh/
 .zcode/
-.github/
+
+# GitHub: only CI workflows are tracked; Trellis .github files stay ignored
+.github/*
+!.github/workflows/
 
 # Trellis runtime state (keep tasks/ and spec/ tracked)
 .trellis/.backup-*/

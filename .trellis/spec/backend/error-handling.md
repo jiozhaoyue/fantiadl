@@ -29,6 +29,15 @@ Three-layer strategy:
 - Download integrity: size mismatch vs `Content-Length` → `raise Exception`
   (caught by retry loop).
 
+### Common Mistake: None flowing into type coercion
+
+`int(self.skip_paid_content)` crashed with `TypeError: int() argument must be
+... not 'NoneType'` when the CLI default for a store_true flag was `None`.
+Rule: any flag whose value is later coerced (`int()`, `bool()`, `max()`) must
+have a non-None argparse default, or the downloader must normalize it.
+Verify new flags with a real (non-mocked) run — unit tests that bypass
+`__init__` will not catch this.
+
 ---
 
 ## Error Handling Patterns

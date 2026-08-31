@@ -83,7 +83,7 @@ behavior_group.add_argument("--timeline-per-page", dest="timeline_per_page", typ
 behavior_group.add_argument("--chunk-size", dest="chunk_size", type=int, default=1024 * 1024 * 5, help="download chunk size in bytes (default 5 MiB)")
 behavior_group.add_argument("--keep-partial-files", action="store_true", default=True, dest="keep_partial_files", help="keep .part files when a download fails so it can be resumed (default)")
 behavior_group.add_argument("--no-keep-partial-files", action="store_false", dest="keep_partial_files", help="delete .part files on download failure")
-behavior_group.add_argument("--skip-paid-content", action="store_true", default=None, dest="skip_paid_content", help="skip content locked behind paid plans (keeps mark as complete). Overrides config.json.")
+behavior_group.add_argument("--skip-paid-content", action="store_true", default=True, dest="skip_paid_content", help="skip content locked behind paid plans (keeps mark as complete). Overrides config.json.")
 behavior_group.add_argument("--include-paid-content", action="store_false", dest="skip_paid_content", help="attempt to download paid content (overrides skip_paid_content in config).")
 behavior_group.add_argument("--per-post-output", dest="per_post_output", choices=["full", "summary"], default=None, help="control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)")
 behavior_group.add_argument("--rate-report", action="store_true", dest="rate_report", help="print a download summary report from the SQLite database (--db) instead of downloading")
@@ -96,6 +96,8 @@ def load_config(args):
 
     To detect explicit CLI usage we compare against the argparse defaults:
     if the current value differs from the parser default, the user set it.
+    Keys not registered on the parser (e.g. "cookie", which is read as a
+    fallback alias for session_arg) are always applied.
     """
     config_path = args.config_file
     if os.path.isfile(config_path):
@@ -104,15 +106,17 @@ def load_config(args):
                 config_data = json.load(f)
                 for key, value in config_data.items():
                     dest = CONFIG_ALIASES.get(key, key)
-                    if not hasattr(args, dest):
-                        continue
-                    default = cmdl_parser.get_default(dest)
-                    current = getattr(args, dest)
-                    # Skip if the user explicitly set this option on the CLI
-                    # (store_true/store_false actions default to None here, and
-                    # any other non-default value means explicit CLI usage).
-                    if current is not None and current != default:
-                        continue
+                    if hasattr(args, dest) and cmdl_parser.get_default(dest) is not None:
+                        # Option exists on the parser with a non-None default:
+                        # a value different from the default means explicit CLI
+                        # usage, so config must not override it.
+                        if getattr(args, dest) != cmdl_parser.get_default(dest):
+                            continue
+                    elif hasattr(args, dest):
+                        # default is None (store_true flags): any non-None value
+                        # means explicit CLI usage.
+                        if getattr(args, dest) is not None:
+                            continue
                     setattr(args, dest, value)
                 print(f"Loaded config from {config_path}")
         except Exception as e:
