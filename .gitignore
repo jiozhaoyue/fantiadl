@@ -130,12 +130,28 @@ tests
 
 # AI assistant / Trellis metadata (never push to public forks)
 .agents/
-.trellis/
 .claude/
 .cursor/
 .dsh/
 .zcode/
 .github/
+
+# Trellis runtime state (keep tasks/ and spec/ tracked)
+.trellis/.backup-*/
+.trellis/.template-hashes.json
+.trellis/.runtime/
+.trellis/.cache/
+.trellis/workspace/
+.trellis/.developer
+.trellis/scripts/
+.trellis/agents/
+.trellis/config.yaml
+.trellis/workflow.md
+.trellis/.version
+.trellis/.gitignore
+
+# Trellis task metadata uses .json files; un-ignore them (project ignores *.json)
+!.trellis/tasks/**/*.json
 
 # Local file backups created during AI chat sessions
 .history/
