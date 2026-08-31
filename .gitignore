@@ -126,7 +126,8 @@ ENV/
 # Database
 *.db
 
-tests
+# Test artifacts only (test source files ARE tracked)
+tests/__pycache__/
 
 # AI assistant / Trellis metadata (never push to public forks)
 .agents/
