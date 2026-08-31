@@ -1,0 +1,38 @@
+{
+  "name": "fantiadl",
+  "version": "2.1.0",
+  "description": "Download posts and media from Fantia — npm wrapper with automatic Python dependency setup",
+  "main": "bin/fantiadl.js",
+  "bin": {
+    "fantiadl": "bin/fantiadl.js"
+  },
+  "scripts": {
+    "postinstall": "node scripts/postinstall.js"
+  },
+  "keywords": [
+    "fantia",
+    "downloader",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jiozhaoyue/fantiadl"
+  },
+  "bugs": {
+    "url": "https://github.com/jiozhaoyue/fantiadl/issues"
+  },
+  "homepage": "https://github.com/jiozhaoyue/fantiadl#readme",
+  "license": "MIT",
+  "engines": {
+    "node": ">=14"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "fantiadl/",
+    "README.md",
+    "README_CN.md",
+    "LICENSE",
+    "config.json.example"
+  ]
+}

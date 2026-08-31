@@ -91,15 +91,29 @@ behavior_group.add_argument("--rate-report", action="store_true", dest="rate_rep
 cmdl_opts = None
 
 def load_config(args):
+    """Load config.json values into args, but only for options the user did
+    NOT set explicitly on the command line (CLI > config > defaults).
+
+    To detect explicit CLI usage we compare against the argparse defaults:
+    if the current value differs from the parser default, the user set it.
+    """
     config_path = args.config_file
     if os.path.isfile(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as f:
                 config_data = json.load(f)
                 for key, value in config_data.items():
-                    # Only override if the config key exists in args and is not explicitly set in CLI
-                    # or just set it in args.
-                    setattr(args, CONFIG_ALIASES.get(key, key), value)
+                    dest = CONFIG_ALIASES.get(key, key)
+                    if not hasattr(args, dest):
+                        continue
+                    default = cmdl_parser.get_default(dest)
+                    current = getattr(args, dest)
+                    # Skip if the user explicitly set this option on the CLI
+                    # (store_true/store_false actions default to None here, and
+                    # any other non-default value means explicit CLI usage).
+                    if current is not None and current != default:
+                        continue
+                    setattr(args, dest, value)
                 print(f"Loaded config from {config_path}")
         except Exception as e:
             print(f"Error loading config {config_path}: {e}")

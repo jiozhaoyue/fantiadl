@@ -112,6 +112,7 @@ ENV/
 
 # Metadata
 *.json
+!package.json
 .incomplete
 
 # Logs
@@ -151,8 +152,10 @@ tests/__pycache__/
 .trellis/.version
 .trellis/.gitignore
 
-# Trellis task metadata uses .json files; un-ignore them (project ignores *.json)
+# Trellis task metadata uses .json/.jsonl files; un-ignore them
+# (project ignores *.json for download metadata)
 !.trellis/tasks/**/*.json
+!.trellis/tasks/**/*.jsonl
 
 # Local file backups created during AI chat sessions
 .history/

@@ -262,7 +262,9 @@ class FantiaDownloader:
             return sanitize_for_path(str(value))
         rendered = re.sub(r"\{(\w+)\}", _replace, template)
         # Collapse any accidental duplicate separators / empty path segments.
-        rendered = re.sub(r"[\/\\]+", os.sep, rendered)
+        # Use a replacement function: os.sep may contain a backslash on
+        # Windows, which re.sub would interpret as an escape sequence.
+        rendered = re.sub(r"[\/\\]+", lambda m: os.sep, rendered)
         return os.path.join(self.directory, rendered.strip(os.sep))
 
     def process_content_type(self, url):
@@ -779,7 +781,6 @@ class FantiaDownloader:
             
         if downloaded != file_size_total:
             raise Exception("Downloaded file size mismatch (expected {}, got {})".format(file_size_total, downloaded))
-            raise Exception("Downloaded file size mismatch (expected {}, got {})".format(file_size, downloaded))
 
         if os.path.exists(filepath):
             os.remove(filepath)
@@ -1019,13 +1020,17 @@ def guess_extension(mimetype, download_url):
     If the mimetype returns no found extension, guess based on the download URL.
     """
     extension = MIMETYPES.get(mimetype) or mimetypes.guess_extension(mimetype, strict=True)
-    if not extension:
+    # Generic/binary mimetypes ("application/octet-stream", "application/zip",
+    # etc.) map to unhelpful extensions like ".bin" — prefer the URL path's
+    # extension when one exists.
+    if extension in (".bin", ".zip"):
         try:
             path = urlparse(download_url).path
-            extension = os.path.splitext(path)[1]
+            url_extension = os.path.splitext(path)[1]
+            extension = url_extension or ".unknown"
         except IndexError:
             extension = ".unknown"
-    return extension
+    return extension or ".unknown"
 
 def sanitize_for_path(value, replace=' '):
     """Remove potentially illegal characters from a path."""

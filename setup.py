@@ -19,8 +19,8 @@ setuptools.setup(
     description="Download posts and media from Fantia",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    author="bitto",
-    url="https://github.com/bitbybyte/fantiadl",
+    author="jiozhaoyue",
+    url="https://github.com/jiozhaoyue/fantiadl",
     packages=["fantiadl"],
     classifiers=[
         "Programming Language :: Python",
