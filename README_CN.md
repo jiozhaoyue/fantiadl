@@ -178,6 +178,18 @@ fantia.jp	FALSE	/	FALSE	1595755239	_session_id	a1b2c3d4...
  - 完整的速率报表
  - macOS / Linux 单文件二进制
 
+### 功能评估（结论）
+
+整理这轮改造中考虑过、以及社区里反复出现的点，给出取舍判断：
+
+- **429 限速阈值 + 询问机制** ✅ 已实现。`interactive_429_threshold`、`rate_limit_wait`、加上 `prompt.py` 全局开关，既对服务器友好也不会在睡觉时卡死。
+- **npm 一键安装** ✅ 已实现。`npm install -g fantiadl` 会自动拉起 Python 环境；后续仍推荐补充 `pipx install fantiadl` 作为备选。
+- **按模板组织目录**（例如 `{fanclub}/{post_id}/{title}`）— 待做。建议以 `--dir-template` 形式引入，而不是堆叠布尔开关。
+- **Aria2 / 外部下载器整合** — 意义一般。脚本自身就够稳；若之后有需要，可加钩子而不是直接集成。
+- **按内容类型过滤**（例如只要 `photo_gallery`）— 实现简单但需求小众，先用 `--exclude-file` 就足够。
+- **Fantia OAuth 登录** — 官方不开放，暂不可行，继续用 cookie。
+- **SQLite → JSON diff 同步** — 过度设计，现有数据库 + skip 语义已足够。
+
 ## 许可
 
 MIT
