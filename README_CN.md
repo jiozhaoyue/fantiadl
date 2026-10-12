@@ -6,7 +6,26 @@
 
 ## 安装方式
 
-通过 npm 安装（推荐——会安装所需的一切，并把 `fantiadl` 加入 PATH）：
+### 方式 1：全平台一键安装脚本（推荐，自动注册全局 `fantiadl` 命令）
+
+- **Windows (PowerShell)**:
+  ```powershell
+  irm https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.ps1 | iex
+  # 或者在项目根目录下直接运行：
+  .\scripts\install.ps1
+  ```
+- **Linux / macOS**:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.sh | bash
+  # 或者在项目根目录下直接运行：
+  chmod +x ./scripts/install.sh && ./scripts/install.sh
+  ```
+
+### 方式 2：下载独立免安装二进制（Windows `.exe` / Linux / macOS）
+
+无需安装 Python 或 Node.js，直接前往 [GitHub Releases](https://github.com/jiozhaoyue/fantiadl/releases) 下载对应平台的单文件可执行文件（例如 `fantiadl-windows-x86_64.exe`），重命名为 `fantiadl.exe` 放入 PATH 目录即可使用。
+
+### 方式 3：通过 npm 全局安装
 
 ```bash
 npm install -g fantiadl
@@ -18,11 +37,12 @@ npm install -g fantiadl
 npx fantiadl --version
 ```
 
-通过 pip / 源码方式安装：
+### 方式 4：通过 pip / 源码方式安装
 
 ```bash
 pip install -r requirements.txt
-python -m fantiadl --help
+pip install -e .
+fantiadl --help
 ```
 
 ## 用法

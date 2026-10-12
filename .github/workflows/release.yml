@@ -1,0 +1,103 @@
+name: Release Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-binaries:
+    name: Build standalone binary (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x86_64
+            os: windows-latest
+            binary_name: fantiadl.exe
+            release_asset: fantiadl-windows-x86_64.exe
+          - target: linux-x86_64
+            os: ubuntu-latest
+            binary_name: fantiadl
+            release_asset: fantiadl-linux-x86_64
+          - target: macos-arm64
+            os: macos-latest
+            binary_name: fantiadl
+            release_asset: fantiadl-macos-arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build standalone executable with PyInstaller
+        run: |
+          pyinstaller --clean --noconfirm --onefile \
+            --name fantiadl \
+            --collect-all fantiadl \
+            fantiadl/__main__.py
+
+      - name: Prepare binary asset
+        shell: bash
+        run: |
+          mkdir -p release-binaries
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            mv dist/fantiadl.exe release-binaries/${{ matrix.release_asset }}
+          else
+            chmod +x dist/fantiadl
+            mv dist/fantiadl release-binaries/${{ matrix.release_asset }}
+          fi
+
+      - name: Smoke test binary
+        shell: bash
+        run: |
+          ./release-binaries/${{ matrix.release_asset }} --help
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.release_asset }}
+          path: release-binaries/${{ matrix.release_asset }}
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-binaries
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all built binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Generate SHA256 Checksums
+        run: |
+          cd dist-release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: |
+            dist-release/*
+          generate_release_notes: true

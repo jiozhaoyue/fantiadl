@@ -2,11 +2,11 @@ import setuptools
 from distutils.util import convert_path
 
 
-with open("README.md", "r") as description_file:
+with open("README.md", "r", encoding="utf-8") as description_file:
     long_description = description_file.read()
 
-with open("requirements.txt", "r") as requirements_file:
-    requirements = requirements_file.read().split("\n")
+with open("requirements.txt", "r", encoding="utf-8") as requirements_file:
+    requirements = [r.strip() for r in requirements_file.read().split("\n") if r.strip()]
 
 main_ns = {}
 version_path = convert_path("fantiadl/__version__.py")

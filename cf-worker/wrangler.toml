@@ -1,0 +1,8 @@
+name = "fantiadl-proxy"
+main = "worker.js"
+compatibility_date = "2024-01-01"
+
+# 可选自定义域名（推荐绑定自己的域名，以防 workers.dev 域名在国内被拦截）
+# routes = [
+#   { pattern = "fantia-proxy.yourdomain.com", custom_domain = true }
+# ]

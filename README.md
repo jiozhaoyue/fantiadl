@@ -5,8 +5,27 @@
 Download media and other data from Fantia fanclubs and posts. A session cookie must be provided with the -c/--cookie argument directly or by passing the path to a legacy Netscape cookies file. Please see the [About Session Cookies](#about-session-cookies) section.
 
 ## Install
+ 
+### Method 1: Cross-Platform One-Line Install Script (Recommended)
 
-Via npm (recommended — installs everything you need and exposes `fantiadl` on your PATH):
+- **Windows (PowerShell)**:
+  ```powershell
+  irm https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.ps1 | iex
+  # Or run locally from cloned repo:
+  .\scripts\install.ps1
+  ```
+- **Linux / macOS**:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.sh | bash
+  # Or run locally from cloned repo:
+  chmod +x ./scripts/install.sh && ./scripts/install.sh
+  ```
+
+### Method 2: Standalone Prebuilt Binaries (Windows `.exe` / Linux / macOS)
+
+No Python or Node.js required! Download the standalone executable directly from [GitHub Releases](https://github.com/jiozhaoyue/fantiadl/releases) (e.g. `fantiadl-windows-x86_64.exe`), place it in your PATH, and run `fantiadl`.
+
+### Method 3: Via npm
 
 ```bash
 npm install -g fantiadl
@@ -18,11 +37,12 @@ To run once without installing globally:
 npx fantiadl --version
 ```
 
-Via pip / from source:
+### Method 4: Via pip / from source
 
 ```bash
 pip install -r requirements.txt
-python -m fantiadl --help
+pip install -e .
+fantiadl --help
 ```
 
 ## Usage
