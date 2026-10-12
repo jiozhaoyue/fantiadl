@@ -27,23 +27,35 @@
 
 ### 方式 3：通过 npm 全局安装
 
-```bash
-npm install -g fantiadl
-```
+- **从 GitHub 仓库全局安装（推荐，无需依赖 npm 注册表）**：
+  ```bash
+  npm install -g github:jiozhaoyue/fantiadl
+  ```
+- **从 npm 官方源安装**（若已发布至 npm）：
+  ```bash
+  npm install -g fantiadl
+  ```
+- **本地目录安装**：
+  ```bash
+  npm install -g .
+  ```
 
-不改全局安装，仅临时运行一次：
+### 方式 4：通过 pip / pipx 安装
 
-```bash
-npx fantiadl --version
-```
-
-### 方式 4：通过 pip / 源码方式安装
-
-```bash
-pip install -r requirements.txt
-pip install -e .
-fantiadl --help
-```
+- **通过 pipx 安装至独立全局环境（推荐 Python 用户）**：
+  ```bash
+  pipx install git+https://github.com/jiozhaoyue/fantiadl.git
+  ```
+- **通过 pip 从 GitHub 直接安装**：
+  ```bash
+  pip install git+https://github.com/jiozhaoyue/fantiadl.git
+  ```
+- **通过本地源码安装**：
+  ```bash
+  pip install -r requirements.txt
+  pip install -e .
+  fantiadl --help
+  ```
 
 ## 用法
 
@@ -199,6 +211,14 @@ fantia.jp	FALSE	/	FALSE	1595755239	_session_id	a1b2c3d4...
  - 下载文件附属的可选元数据
  - 限速仪表盘（`--rate-report`）
  - macOS / Linux 单文件二进制
+
+## 致谢 / Credits
+
+本项目基于以下优秀的开源项目二次开发与增强，特此致谢：
+ - [bitbybyte/fantiadl](https://github.com/bitbybyte/fantiadl)（原项目核心架构与协议解析，作者：[bitbybyte](https://github.com/bitbybyte)）
+ - [sawakage/fantiadl](https://github.com/sawakage/fantiadl)（贡献了重复 URL 去重等关键缺陷修复）
+
+感谢原作者与所有社区贡献者的开源付出与奉献！
 
 ## 许可
 

@@ -27,23 +27,35 @@ No Python or Node.js required! Download the standalone executable directly from 
 
 ### Method 3: Via npm
 
-```bash
-npm install -g fantiadl
-```
+- **Global install from GitHub repository (Recommended, no registry wait)**:
+  ```bash
+  npm install -g github:jiozhaoyue/fantiadl
+  ```
+- **From official npm registry** (when published):
+  ```bash
+  npm install -g fantiadl
+  ```
+- **From local clone**:
+  ```bash
+  npm install -g .
+  ```
 
-To run once without installing globally:
+### Method 4: Via pip / pipx
 
-```bash
-npx fantiadl --version
-```
-
-### Method 4: Via pip / from source
-
-```bash
-pip install -r requirements.txt
-pip install -e .
-fantiadl --help
-```
+- **Via pipx in isolated global environment (Recommended for Python users)**:
+  ```bash
+  pipx install git+https://github.com/jiozhaoyue/fantiadl.git
+  ```
+- **Via pip directly from GitHub**:
+  ```bash
+  pip install git+https://github.com/jiozhaoyue/fantiadl.git
+  ```
+- **From local clone**:
+  ```bash
+  pip install -r requirements.txt
+  pip install -e .
+  fantiadl --help
+  ```
 
 ## Usage
 
@@ -196,6 +208,14 @@ Only the `_session_id` cookie is required.
  - Optional metadata accompanying downloaded files
  - Rate-limit dashboards (`--rate-report`)
  - macOS / Linux single-file binaries
+
+## Credits & Acknowledgements
+
+This project is a maintained fork and enhanced version of previous open-source works:
+ - [bitbybyte/fantiadl](https://github.com/bitbybyte/fantiadl) (Original project core architecture and protocol parser by [bitbybyte](https://github.com/bitbybyte))
+ - [sawakage/fantiadl](https://github.com/sawakage/fantiadl) (Contributed duplicate URL DB fixes and improvements)
+
+Special thanks to the original authors and all community contributors!
 
 ## License
 
