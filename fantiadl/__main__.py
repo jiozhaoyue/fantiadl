@@ -1,3 +1,7 @@
-from .fantiadl import cli
+try:
+    from .fantiadl import cli
+except ImportError:
+    from fantiadl.fantiadl import cli
 
-cli()
+if __name__ == "__main__":
+    cli()

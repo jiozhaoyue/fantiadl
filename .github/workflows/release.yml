@@ -13,6 +13,9 @@ jobs:
   build-binaries:
     name: Build standalone binary (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +52,7 @@ jobs:
           pyinstaller --clean --noconfirm --onefile \
             --name fantiadl \
             --collect-all fantiadl \
-            fantiadl/__main__.py
+            fantiadl.py
 
       - name: Prepare binary asset
         shell: bash
