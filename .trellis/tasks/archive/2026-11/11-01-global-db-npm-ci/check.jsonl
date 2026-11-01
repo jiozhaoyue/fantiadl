@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Quality Check section is the final full-scope gate"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Verify code quality conventions on all touched files"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Verify dual-write implementation follows DB guidelines (connection handling, migrations, idempotency)"}
+{"file": ".trellis/tasks/11-01-global-db-npm-ci/research/publishing-status.md", "reason": "Verify npm job decisions match researched registry facts"}

@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend spec entry point with pre-development checklist and quality check"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "Task modifies FantiaDlDatabase (dual-write ledger) and adds path resolution — DB guidelines apply directly"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "Mirror-write failure must degrade gracefully (warn-once, detach); follow project error-handling conventions"}
+{"file": ".trellis/spec/backend/directory-structure.md", "reason": "New helper (get_global_db_path) and tests must land in the right modules/dirs"}
+{"file": ".trellis/tasks/11-01-global-db-npm-ci/research/publishing-status.md", "reason": "Registry findings behind the npm CI job: npm name free, PyPI taken by upstream, v2.1.0 versions in sync"}
