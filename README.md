@@ -35,6 +35,7 @@ No Python or Node.js required! Download the standalone executable directly from 
   ```bash
   npm install -g fantiadl
   ```
+  Publishing to the npm registry is automated: pushing a `v*` tag triggers a CI job in `.github/workflows/release.yml` that runs `npm publish`. It requires the `NPM_TOKEN` repository secret (an npm automation token) to be configured once under Settings > Secrets and variables > Actions.
 - **From local clone**:
   ```bash
   npm install -g .
@@ -71,9 +72,10 @@ options:
                         _session_id cookie or cookies.txt
   -q, --quiet           suppress output
   -v, --version         show program's version number and exit
-  --db DB_PATH          database to track post download state (creates tables when first specified)
+  --db DB_PATH          database to track post download state (creates tables when first specified); downloads are also recorded in the global ledger unless --no-global-db is given
   --db-bypass-post-check
                         bypass checking a post for new content if it's marked as completed on the database
+  --no-global-db        disable the machine-wide download ledger (default: every run is recorded)
   -N, --non-interactive never prompt for input; always use defaults (for unattended/CI runs)
 
 download options:
@@ -129,7 +131,7 @@ behavior:
   --include-paid-content        attempt to download paid content (overrides skip_paid_content in config)
   --per-post-output {full,summary}
                                 control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)
-  --rate-report                 print a download summary report from the SQLite database (--db) instead of downloading
+  --rate-report                 print a download summary report from the SQLite database (--db, or the global ledger) instead of downloading
 ```
 
 ## Default output directory
@@ -137,6 +139,21 @@ behavior:
 If `-o/--output-directory` is omitted, all downloads land in the current working directory (`./`).
 
 To change the default globally, set the `FANTIADL_OUTPUT_DIR` environment variable.
+
+## Download ledger
+
+By default every run is also recorded in a machine-wide SQLite ledger, independent of `--db`. This only adds recording — skip/resume judgment is untouched: with `--db` it still reads only that file, and without `--db` download behavior is unchanged.
+
+| Platform | Default ledger location |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\fantiadl\fantiadl.db` |
+| macOS | `~/Library/Application Support/fantiadl/fantiadl.db` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/fantiadl/fantiadl.db` |
+
+- Set the `FANTIADL_GLOBAL_DB` environment variable to override the ledger path.
+- Pass `--no-global-db` to disable the ledger entirely (no file created, no writes) — useful for portable or locked-down setups.
+- Ledger write failures never break a download: the first failure prints a warning, after which the ledger is skipped for the rest of the run.
+- `--rate-report` works without `--db`: it reads the global ledger (with `--db` it reads that file).
 
 ## Configuration file
 
@@ -166,6 +183,7 @@ By default FantiaDL reads `config.json` from the current working directory. Poin
 | `FANTIADL_PROXY` | Proxy URL |
 | `FANTIADL_USER_AGENT` | Override User-Agent header |
 | `FANTIADL_DB` | Default database path |
+| `FANTIADL_GLOBAL_DB` | Override the global download ledger path |
 | `FANTIADL_NON_INTERACTIVE` | `1` to suppress all prompts |
 | `FANTIADL_PYTHON` | (npm wrapper only) Override which Python interpreter to use |
 

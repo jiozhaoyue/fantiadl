@@ -9,6 +9,9 @@
 - **Direct `sqlite3`, no ORM.** `FantiaDlDatabase` in `fantiadl/db.py`.
 - The database is **optional**: `db_path=None` → `self.conn` stays `None` and
   every method silently no-ops (guarded by `if self.conn is None: return`).
+- A **machine-wide ledger** (`get_global_db_path()`, opt-out `--no-global-db`)
+  is attached as `self.mirror` and records every write; see the dual-write
+  section below.
 - `row_factory = sqlite3.Row` so results are accessible by column name.
 - All timestamps are `int(time.time())` Unix epoch.
 - All queries use `?` placeholders — never f-strings for values.
@@ -70,8 +73,35 @@ if "skip_paid_content" not in columns:
 
 ---
 
+## Dual-Write Ledger (mirror)
+
+- All writes funnel through `execute()`; all reads go through `fetchone()` or
+  direct `self.cursor` reads. This asymmetry is the whole mechanism: attach a
+  second `FantiaDlDatabase` as `self.mirror` and dual-write inside `execute()`
+  only — **reads never touch the mirror**, so skip/resume judgment stays
+  primary-only no matter what.
+- Schema DDL in `__init__` runs on `self.cursor` directly and must NOT replay
+  to the mirror — the mirror builds its own schema in its own `__init__`.
+- Ledger writes are best-effort: catch `sqlite3.Error`, warn once, then detach
+  (`self.mirror = None`) so the hot path never retries a broken ledger and
+  downloads never crash on ledger failure.
+- Writes replayed to the mirror must stay idempotent (`REPLACE INTO` /
+  `INSERT OR IGNORE`) — both files receiving the same rows is expected.
+- Same-file guard: when `--db` names the ledger file itself, attach no mirror.
+  Compare with `os.path.normcase(os.path.abspath(...))` on both sides — plain
+  `abspath` misses Windows case variants (`SAME.DB` vs `same.db`) and yields
+  two connections to one file.
+- Mirror instances never get their own mirror (recursion guard by construction).
+
+---
+
 ## Common Mistakes
 
 <!-- Database-related mistakes your team has made -->
 
-(To be filled by the team)
+- **Windows test file locks**: SQLite connections keep the file locked until
+  closed; leaving them to GC breaks `TemporaryDirectory` cleanup with
+  `WinError 32`. Close every conn (primary + mirror — `close()` cascades)
+  before the tempdir context exits.
+- **Same-path comparisons on Windows**: always `normcase` both sides; see the
+  dual-write section.

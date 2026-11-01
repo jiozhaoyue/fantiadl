@@ -35,6 +35,7 @@
   ```bash
   npm install -g fantiadl
   ```
+  npm 注册表的发布已自动化：推送 `v*` 标签会触发 `.github/workflows/release.yml` 中的 CI 任务自动执行 `npm publish`。该任务要求在仓库 Settings > Secrets and variables > Actions 中配置一次 `NPM_TOKEN` 仓库密钥（npm 的 automation 类型令牌）。
 - **本地目录安装**：
   ```bash
   npm install -g .
@@ -71,9 +72,10 @@
                         传入 _session_id cookie 或 cookies.txt 路径
   -q, --quiet           静默模式（不输出下载进度信息）
   -v, --version         显示程序的版本号并退出
-  --db DB_PATH          用于记录帖子下载状态的 SQLite 数据库路径（首次指定时会自动建表）
+  --db DB_PATH          用于记录帖子下载状态的 SQLite 数据库路径（首次指定时会自动建表）；除非指定 --no-global-db，下载记录同时会写入全局下载总账
   --db-bypass-post-check
                         如果帖子在数据库中已标记为“完成(completed)”，则跳过对该帖子新内容的检查
+  --no-global-db        禁用机器级全局下载总账（默认：每次运行都会被记录）
   -N, --non-interactive 运行过程中不进行任何交互式提示；始终使用默认值（适用于无人值守或 CI 运行）
 
 下载选项:
@@ -131,7 +133,7 @@
   --include-paid-content        尝试下载付费内容（会覆盖配置文件中的 skip_paid_content 设置）
   --per-post-output {full,summary}
                         控制每个帖子的控制台输出：'full' 打印所有帖子的详细信息，'summary' 将每个帖子的信息压缩为一行输出（默认：full）
-  --rate-report                 仅从 SQLite 数据库（--db）中打印并展示下载统计报告，而不进行实际下载
+  --rate-report                 仅从 SQLite 数据库（--db，或全局下载总账）中打印并展示下载统计报告，而不进行实际下载
 ```
 ```
 
@@ -140,6 +142,21 @@
 如果省略 `-o/--output-directory`，所有下载产物都会保存到当前工作目录（`./`）。
 
 如需全局修改默认目录，请设置 `FANTIADL_OUTPUT_DIR` 环境变量。
+
+## 下载总账
+
+默认情况下，每次运行都会把下载记录写入一个机器级的 SQLite 总账（ledger），与 `--db` 相互独立。它只负责记录，不影响跳过/续传判断：指定 `--db` 时仍只读取该文件；不指定 `--db` 时下载行为与以前完全一致。
+
+| 平台 | 总账默认路径 |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\fantiadl\fantiadl.db` |
+| macOS | `~/Library/Application Support/fantiadl/fantiadl.db` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/fantiadl/fantiadl.db` |
+
+- 设置 `FANTIADL_GLOBAL_DB` 环境变量可覆盖总账路径。
+- 传入 `--no-global-db` 可彻底禁用总账（不创建文件、不写入），适合便携或受限环境。
+- 总账写入失败不会影响下载：首次失败会打印一次警告，之后本次运行不再尝试写入。
+- `--rate-report` 无需 `--db` 即可使用：它会读取全局总账（指定 `--db` 时则读取该文件）。
 
 ## 配置文件
 
@@ -169,6 +186,7 @@
 | `FANTIADL_PROXY` | 代理 URL |
 | `FANTIADL_USER_AGENT` | 覆盖 User-Agent 请求头 |
 | `FANTIADL_DB` | 默认数据库路径 |
+| `FANTIADL_GLOBAL_DB` | 覆盖全局下载总账路径 |
 | `FANTIADL_NON_INTERACTIVE` | `1` 关闭所有交互提示 |
 | `FANTIADL_PYTHON` | （仅 npm 包装器）指定要使用的 Python 解释器 |
 
