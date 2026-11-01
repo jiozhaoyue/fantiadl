@@ -104,3 +104,41 @@ jobs:
           files: |
             dist-release/*
           generate_release_notes: true
+
+  publish-npm:
+    name: Publish npm package
+    needs: build-binaries          # binaries validated first; npm package itself is source-only
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Guard package.json version == fantiadl/__version__.py
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          PY=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('fantiadl/__version__.py').read()).group(1))")
+          if [ "$PKG" != "$PY" ]; then
+            echo "::error::version mismatch: package.json=$PKG __version__.py=$PY. Keep both in sync before tagging."
+            exit 1
+          fi
+
+      - name: Check NPM_TOKEN is configured
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::NPM_TOKEN secret is not set. Add it in repo Settings > Secrets > Actions (an npm automation token) to enable publishing."
+            exit 1
+          fi
+
+      - name: Publish to npm
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
