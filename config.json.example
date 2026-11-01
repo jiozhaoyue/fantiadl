@@ -16,6 +16,7 @@
   "mark_incomplete_posts": false,
   "db_path": "",
   "db_bypass_post_check": false,
+  "no_global_db": false,
   "skip_paid_content": true,
   "request_min_delay": 0,
   "request_max_delay": 0,

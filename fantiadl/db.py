@@ -1,10 +1,28 @@
 import time
 import sqlite3
 import os
+import sys
+
+GLOBAL_DB_ENV = "FANTIADL_GLOBAL_DB"
+
+def get_global_db_path():
+    """Machine-wide ledger location. FANTIADL_GLOBAL_DB overrides the default."""
+    env = os.environ.get(GLOBAL_DB_ENV)
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
+        return os.path.join(base, "fantiadl", "fantiadl.db")
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/fantiadl/fantiadl.db")
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.join(base, "fantiadl", "fantiadl.db")
 
 class FantiaDlDatabase:
     def __init__(self, db_path):
         self.conn = None
+        self.mirror = None          # second FantiaDlDatabase or None (global ledger)
+        self._mirror_failed = False
         if db_path is None:
             return
 
@@ -34,13 +52,33 @@ class FantiaDlDatabase:
         if self.conn is not None:
             self.conn.close()
 
+    def close(self):
+        """Close the primary connection and any attached ledger mirror."""
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+        if self.mirror is not None:
+            self.mirror.close()
+            self.mirror = None
+
     # Helper methods
 
     def execute(self, query, args):
-        if self.conn is None:
-            return
-        self.cursor.execute(query, args)
-        self.conn.commit()
+        wrote = False
+        if self.conn is not None:
+            self.cursor.execute(query, args)
+            self.conn.commit()
+            wrote = True
+        if self.mirror is not None:
+            try:
+                self.mirror.execute(query, args)   # mirror has its own conn/commit
+            except sqlite3.Error:
+                # ledger is best-effort: never break downloads; warn once
+                if not self._mirror_failed:
+                    sys.stderr.write("Warning: global ledger write failed; continuing without it.\n")
+                    self._mirror_failed = True
+                self.mirror = None                 # stop retrying this session
+        return wrote
 
     def fetchone(self, query, args):
         if self.conn is None:

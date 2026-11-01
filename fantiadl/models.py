@@ -69,7 +69,7 @@ class FantiaClub:
 
 
 class FantiaDownloader:
-    def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_bypass_post_check=False, request_min_delay=0, request_max_delay=0, post_min_delay=0, post_max_delay=0, file_min_delay=0, file_max_delay=0, max_retries=15, proxy=None, timeout=30, retry_wait_time=3, skip_paid_content=True,
+    def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_mirror=None, db_bypass_post_check=False, request_min_delay=0, request_max_delay=0, post_min_delay=0, post_max_delay=0, file_min_delay=0, file_max_delay=0, max_retries=15, proxy=None, timeout=30, retry_wait_time=3, skip_paid_content=True,
                  interactive_429_threshold=3, rate_limit_wait=180, max_external_links=0, user_agent=None, timeline_per_page=24, interactive=True,
                  request_jitter=0, per_post_output=None, keep_partial_files=True, dir_template=None, skip_login=False):
         # self.email = email
@@ -101,6 +101,8 @@ class FantiaDownloader:
         self.exclude_file = exclude_file
         self.exclusions = []
         self.db = FantiaDlDatabase(db_path)
+        if db_mirror is not None:
+            self.db.mirror = db_mirror
         self.db_bypass_post_check = db_bypass_post_check
         
         self.request_min_delay = request_min_delay

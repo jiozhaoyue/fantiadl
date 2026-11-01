@@ -12,10 +12,12 @@ import os
 
 try:
     from .models import FantiaDownloader, FantiaClub, FANTIA_URL_RE
+    from .db import FantiaDlDatabase, get_global_db_path
     from .__version__ import __version__
     from . import prompt as _prompt_mod
 except ImportError:
     from models import FantiaDownloader, FantiaClub, FANTIA_URL_RE
+    from db import FantiaDlDatabase, get_global_db_path
     from __version__ import __version__
     import prompt as _prompt_mod
 
@@ -39,8 +41,9 @@ cmdl_parser.add_argument("-p", "--password", dest="password", metavar="PASSWORD"
 cmdl_parser.add_argument("-n", "--netrc", action="store_true", dest="netrc", help=argparse.SUPPRESS)
 cmdl_parser.add_argument("-q", "--quiet", action="store_true", dest="quiet", help="suppress output")
 cmdl_parser.add_argument("-v", "--version", action="version", version=cmdl_version)
-cmdl_parser.add_argument("--db", dest="db_path", help="database to track post download state (creates tables when first specified)")
+cmdl_parser.add_argument("--db", dest="db_path", help="database to track post download state (creates tables when first specified); downloads are also recorded in the global ledger unless --no-global-db is given")
 cmdl_parser.add_argument("--db-bypass-post-check", action="store_true", dest="db_bypass_post_check", help="bypass checking a post for new content if it's marked as completed on the database")
+cmdl_parser.add_argument("--no-global-db", action="store_true", dest="no_global_db", help="disable the machine-wide download ledger (default: every run is recorded)")
 cmdl_parser.add_argument("url", action="store", nargs="*", help="fanclub or post URL")
 
 dl_group = cmdl_parser.add_argument_group("download options")
@@ -86,7 +89,7 @@ behavior_group.add_argument("--no-keep-partial-files", action="store_false", des
 behavior_group.add_argument("--skip-paid-content", action="store_true", default=True, dest="skip_paid_content", help="skip content locked behind paid plans (keeps mark as complete). Overrides config.json.")
 behavior_group.add_argument("--include-paid-content", action="store_false", dest="skip_paid_content", help="attempt to download paid content (overrides skip_paid_content in config).")
 behavior_group.add_argument("--per-post-output", dest="per_post_output", choices=["full", "summary"], default=None, help="control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)")
-behavior_group.add_argument("--rate-report", action="store_true", dest="rate_report", help="print a download summary report from the SQLite database (--db) instead of downloading")
+behavior_group.add_argument("--rate-report", action="store_true", dest="rate_report", help="print a download summary report from the SQLite database (--db, or the global ledger) instead of downloading")
 
 cmdl_opts = None
 
@@ -123,6 +126,20 @@ def load_config(args):
             print(f"Error loading config {config_path}: {e}")
     return args
 
+def resolve_db_targets(opts):
+    """Returns (primary_path, ledger_db_or_None)."""
+    primary = opts.db_path or None
+    ledger = None
+    if not opts.no_global_db:
+        global_path = get_global_db_path()
+        # normcase: on Windows a differently-cased --db still names the same
+        # file, so it must resolve to a single connection (no mirror).
+        if primary and os.path.normcase(os.path.abspath(primary)) == os.path.normcase(os.path.abspath(global_path)):
+            pass                      # same file: single connection, no mirror
+        else:
+            ledger = FantiaDlDatabase(global_path)
+    return primary, ledger
+
 def main():
     global cmdl_opts
     if cmdl_opts is None:
@@ -156,9 +173,10 @@ def main():
 
     # Report mode reads only the local DB, so no session cookie is required.
     if getattr(cmdl_opts, "rate_report", False):
-        if not getattr(cmdl_opts, "db_path", None):
-            sys.exit("Error: --rate-report requires --db PATH to the SQLite database")
-        downloader = FantiaDownloader(session_arg="", db_path=cmdl_opts.db_path, skip_login=True)
+        primary = getattr(cmdl_opts, "db_path", None) or get_global_db_path()
+        if not os.path.isfile(primary):
+            sys.exit("Error: no download database found at {} (run a download first, or point --db at an existing SQLite database)".format(primary))
+        downloader = FantiaDownloader(session_arg="", db_path=primary, skip_login=True)
         downloader.generate_report()
         return
 
@@ -184,6 +202,7 @@ def main():
     #         password = getpass.getpass("Password: ")
 
     try:
+        primary_db, ledger_db = resolve_db_targets(cmdl_opts)
         downloader = FantiaDownloader(
             session_arg=session_arg,
             dump_metadata=cmdl_opts.dump_metadata,
@@ -196,7 +215,8 @@ def main():
             mark_incomplete_posts=cmdl_opts.mark_incomplete_posts,
             month_limit=cmdl_opts.month_limit,
             exclude_file=cmdl_opts.exclude_file,
-            db_path=cmdl_opts.db_path,
+            db_path=primary_db,
+            db_mirror=ledger_db,
             db_bypass_post_check=cmdl_opts.db_bypass_post_check,
             interactive=not getattr(cmdl_opts, "non_interactive", False),
             request_min_delay=getattr(cmdl_opts, "request_min_delay", 0),
