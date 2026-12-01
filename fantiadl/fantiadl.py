@@ -89,6 +89,8 @@ behavior_group.add_argument("--no-keep-partial-files", action="store_false", des
 behavior_group.add_argument("--skip-paid-content", action="store_true", default=True, dest="skip_paid_content", help="skip content locked behind paid plans (keeps mark as complete). Overrides config.json.")
 behavior_group.add_argument("--include-paid-content", action="store_false", dest="skip_paid_content", help="attempt to download paid content (overrides skip_paid_content in config).")
 behavior_group.add_argument("--per-post-output", dest="per_post_output", choices=["full", "summary"], default=None, help="control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)")
+behavior_group.add_argument("--verify-level", dest="verify_level", choices=["off", "quick", "full"], default="full", help="post-download integrity check: full=ffmpeg full decode (default), quick=ffprobe header only, off=disabled")
+behavior_group.add_argument("--no-verify", action="store_false", dest="verify_downloads", default=True, help="disable post-download integrity verification (not recommended)")
 behavior_group.add_argument("--rate-report", action="store_true", dest="rate_report", help="print a download summary report from the SQLite database (--db, or the global ledger) instead of downloading")
 
 cmdl_opts = None
@@ -239,6 +241,8 @@ def main():
             keep_partial_files=getattr(cmdl_opts, "keep_partial_files", True),
             per_post_output=getattr(cmdl_opts, "per_post_output", None),
             dir_template=getattr(cmdl_opts, "dir_template", None),
+            verify_downloads=getattr(cmdl_opts, "verify_downloads", True) and getattr(cmdl_opts, "verify_level", "full") != "off",
+            verify_level=getattr(cmdl_opts, "verify_level", "full"),
         )
         if getattr(cmdl_opts, "download_fanclubs", False):
             try:

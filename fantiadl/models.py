@@ -71,8 +71,11 @@ class FantiaClub:
 class FantiaDownloader:
     def __init__(self, session_arg, chunk_size=1024 * 1024 * 5, dump_metadata=False, parse_for_external_links=False, download_thumb=False, directory=None, quiet=True, continue_on_error=False, use_server_filenames=False, mark_incomplete_posts=False, month_limit=None, exclude_file=None, db_path=None, db_mirror=None, db_bypass_post_check=False, request_min_delay=0, request_max_delay=0, post_min_delay=0, post_max_delay=0, file_min_delay=0, file_max_delay=0, max_retries=15, proxy=None, timeout=30, retry_wait_time=3, skip_paid_content=True,
                  interactive_429_threshold=3, rate_limit_wait=180, max_external_links=0, user_agent=None, timeline_per_page=24, interactive=True,
-                 request_jitter=0, per_post_output=None, keep_partial_files=True, dir_template=None, skip_login=False):
+                 request_jitter=0, per_post_output=None, keep_partial_files=True, dir_template=None, skip_login=False,
+                 verify_downloads=True, verify_level="full"):
         # self.email = email
+        self.verify_downloads = verify_downloads
+        self.verify_level = verify_level
         # self.password = password
         self.session_arg = session_arg
         self.chunk_size = chunk_size
@@ -655,22 +658,67 @@ class FantiaDownloader:
                 page_number += 1
 
     def perform_download(self, url, filepath, use_server_filename=False, append_server_extension=False):
-        """Perform a download for the specified URL while showing progress."""
+        """Perform a download for the specified URL while showing progress.
+
+        下载完成后按 verify_level 做完整性校验；校验失败则删除坏文件并重新下载，
+        与网络错误共用同一重试计数。可用 --no-verify 关闭校验。
+        """
         attempt = 0
         while True:
             try:
                 self._perform_download_internal(url, filepath, use_server_filename, append_server_extension)
+                # 下载成功，执行完整性校验
+                if self.verify_downloads:
+                    self._verify_downloaded_file(url, filepath, use_server_filename)
                 return True  # Success
             except Exception as e:
                 attempt += 1
-                self.output(f"\n[NETWORK ERROR] Download failed (attempt {attempt}): {e}\n")
+                self.output(f"\n[DOWNLOAD ERROR] attempt {attempt}: {e}\n")
+                # 校验失败会留下损坏文件，删除以便下次从零重下（而非续传坏分片）
+                bad = getattr(e, "_bad_file", None)
+                if bad:
+                    self._remove_bad_file(bad)
                 if self.max_retries == 0 or attempt < self.max_retries:
-                    wait_time = self.retry_wait_time  # 使用配置中的重试等待时间
+                    wait_time = self.retry_wait_time
                     self.output(f"[SLEEP] Retrying in {wait_time}s...\n")
                     time.sleep(wait_time)
                 else:
                     self.output("[ERROR] Max retries reached. Failing this download.\n")
                     return False
+
+    def _resolve_filepath(self, url, filepath, use_server_filename):
+        """计算实际落盘路径（use_server_filename 时 _perform_download_internal 会用服务器文件名）。"""
+        if not use_server_filename:
+            return filepath
+        url_path = unquote(url.split("?", 1)[0])
+        return os.path.join(os.path.dirname(filepath), os.path.basename(url_path))
+
+    def _remove_bad_file(self, target):
+        """删除校验失败的文件及其分片，避免坏分片被继续追加。"""
+        for p in (target, target + ".part"):
+            try:
+                if os.path.isfile(p):
+                    os.remove(p)
+                    self.output(f"[VERIFY] 已删除损坏文件 {p}\n")
+            except OSError:
+                pass
+
+    def _verify_downloaded_file(self, url, filepath, use_server_filename):
+        """对刚下载的文件做完整性校验，损坏则抛出带标记异常。"""
+        try:
+            from .verify import verify_file
+        except ImportError:
+            from verify import verify_file
+        target = self._resolve_filepath(url, filepath, use_server_filename)
+        if not os.path.isfile(target):
+            return
+        result = verify_file(target, level=self.verify_level)
+        if not result.ok:
+            self.output(f"[VERIFY FAIL] {target}: {result.reason}\n")
+            err = Exception(f"完整性校验失败: {result.reason}")
+            err._bad_file = target
+            raise err
+        self.output(f"[VERIFY OK] {target} ({result.size} B, {result.kind})\n")
 
     def _perform_download_internal(self, url, filepath, use_server_filename=False, append_server_extension=False):
         """Internal download logic."""

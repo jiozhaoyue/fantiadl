@@ -1,4 +1,5 @@
 - l0-abstract.md — L0 绝对通用规则发放层摘要（真源指向 Harness-repo）
+- integrity-verification.md — 下载文件完整性校验契约（全片解码、坏文件重下、禁止多进程写同一 .part）
 
 # Thinking Guides
 

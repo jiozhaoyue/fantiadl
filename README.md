@@ -132,7 +132,27 @@ behavior:
   --per-post-output {full,summary}
                                 control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)
   --rate-report                 print a download summary report from the SQLite database (--db, or the global ledger) instead of downloading
+  --verify-level {off,quick,full}
+                        post-download integrity check: full=ffmpeg full decode (default), quick=ffprobe header only, off=disabled
+  --no-verify                   disable post-download integrity verification (not recommended)
 ```
+
+## Integrity verification
+
+Every downloaded file is verified after download. This guards against corrupted `.part` files (e.g. multiple processes appending to the same partial file, producing files larger than the server's original and H.264 `Invalid NAL unit size` errors). On failure the bad file is deleted and re-downloaded from scratch; corrupt partials are never resumed.
+
+- **full** (default): videos are fully decoded with `ffmpeg -v error -i <file> -f null -`; any error output marks the file as damaged. Images are decoded via PIL / ffmpeg.
+- **quick**: `ffprobe` header-only check; fast but cannot detect data-stream corruption.
+- Requires `ffmpeg` / `ffprobe` on PATH for video verification.
+
+Verify existing files without downloading:
+
+```
+python -m fantiadl.verify <dir|file> [...]          # full decode check
+python -m fantiadl.verify --quick <dir|file>        # quick header check
+```
+
+Output: `[OK  ] video ...` or `[FAIL] ... <- reason`; exit code 1 when any file fails (CI-friendly).
 
 ## Default output directory
 

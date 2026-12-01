@@ -134,7 +134,27 @@
   --per-post-output {full,summary}
                         控制每个帖子的控制台输出：'full' 打印所有帖子的详细信息，'summary' 将每个帖子的信息压缩为一行输出（默认：full）
   --rate-report                 仅从 SQLite 数据库（--db，或全局下载总账）中打印并展示下载统计报告，而不进行实际下载
+  --verify-level {off,quick,full}
+                        下载后完整性校验级别：full=ffmpeg 全片解码（默认），quick=仅 ffprobe 读头部，off=关闭
+  --no-verify                   禁用下载后完整性校验（不推荐）
 ```
+
+## 完整性校验
+
+每个文件下载完成后会自动做完整性校验，防止多进程争抢写坏 `.part` 导致文件损坏（表现为本地大小超过服务器真实大小、H.264 报 `Invalid NAL unit size`）。校验失败会删除坏文件并从零重下，不复用坏分片。
+
+- **full（默认）**：视频用 `ffmpeg -v error -i <文件> -f null -` 全片解码；只要有任何错误输出即判损坏。图片用 PIL / ffmpeg 解码。
+- **quick**：`ffprobe` 只读容器头部，速度快但查不出数据流损坏，仅作快速检查。
+- 需要 `ffmpeg` / `ffprobe` 可用（推荐全局安装）；缺失时视频校验不可用。
+
+独立校验已有文件（不下载，仅检查）：
+
+```
+python -m fantiadl.verify <目录|文件> [...]      # 全片解码校验
+python -m fantiadl.verify --quick <目录|文件>    # 快速头部校验
+```
+
+输出示例：`[OK  ] video 645603386 B 时长=657.97s ...`；损坏时 `[FAIL] ... <- 原因`，且进程退出码为 1（可用于 CI 判定）。
 ```
 
 ## 默认输出目录
