@@ -152,3 +152,55 @@ class UrlRegexTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GlobalConfigAndFanclubAssetsTests(unittest.TestCase):
+    def test_load_config_falls_back_to_global_config(self):
+        import tempfile
+        from unittest import mock
+        from fantiadl import fantiadl as cli_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            global_cfg = os.path.join(tmpdir, "config.json")
+            with open(global_cfg, "w", encoding="utf-8") as f:
+                json.dump({
+                    "output_path": "/tmp/fantia-out",
+                    "dump_metadata": True,
+                    "download_thumb": True,
+                    "download_fanclub_assets": False,
+                }, f)
+
+            old_cwd = os.getcwd()
+            empty_cwd = os.path.join(tmpdir, "cwd")
+            os.makedirs(empty_cwd, exist_ok=True)
+            try:
+                os.chdir(empty_cwd)
+                with mock.patch.object(cli_mod, "get_global_config_path", return_value=global_cfg):
+                    args = cli_mod.cmdl_parser.parse_args([])
+                    loaded = cli_mod.load_config(args)
+            finally:
+                os.chdir(old_cwd)
+
+            self.assertEqual(loaded.output_path, "/tmp/fantia-out")
+            self.assertTrue(loaded.dump_metadata)
+            self.assertTrue(loaded.download_thumb)
+            self.assertFalse(loaded.download_fanclub_assets)
+
+    def test_download_fanclub_skips_fanclub_assets_by_default(self):
+        from unittest import mock
+        from fantiadl.models import FantiaClub, FantiaDownloader
+
+        dl = FantiaDownloader(session_arg="", dump_metadata=True, skip_login=True)
+        club = FantiaClub("485510")
+        with mock.patch.object(dl, "fetch_fanclub_posts", return_value=[]), \
+             mock.patch.object(dl, "download_fanclub_metadata") as mock_fc_meta:
+            dl.download_fanclub(club)
+            mock_fc_meta.assert_not_called()
+
+        dl_with_assets = FantiaDownloader(
+            session_arg="", dump_metadata=True, download_fanclub_assets=True, skip_login=True
+        )
+        with mock.patch.object(dl_with_assets, "fetch_fanclub_posts", return_value=[]), \
+             mock.patch.object(dl_with_assets, "download_fanclub_metadata") as mock_fc_meta:
+            dl_with_assets.download_fanclub(club)
+            mock_fc_meta.assert_called_once_with(club)

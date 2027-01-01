@@ -4,6 +4,7 @@
   "output_path": ".",
   "use_server_filenames": false,
   "dump_metadata": false,
+  "download_fanclub_assets": false,
   "parse_for_external_links": false,
   "download_thumb": false,
   "download_fanclubs": false,

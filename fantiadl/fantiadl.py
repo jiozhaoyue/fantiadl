@@ -53,7 +53,8 @@ dl_group.add_argument("-o", "--output-directory", dest="output_path", help="dire
 dl_group.add_argument("--dir-template", dest="dir_template", metavar="TEMPLATE", help="directory layout template per post, e.g. {fanclub}/{post_id}/{title} (default: {fanclub}/{post_id})")
 dl_group.add_argument("-s", "--use-server-filenames", action="store_true", dest="use_server_filenames", help="download using server defined filenames")
 dl_group.add_argument("-r", "--mark-incomplete-posts", action="store_true", dest="mark_incomplete_posts", help="add .incomplete file to post directories that are incomplete")
-dl_group.add_argument("-m", "--dump-metadata", action="store_true", dest="dump_metadata", help="store metadata to file (including fanclub icon, header, and background)")
+dl_group.add_argument("-m", "--dump-metadata", action="store_true", dest="dump_metadata", help="store post metadata to file")
+dl_group.add_argument("--download-fanclub-assets", action="store_true", dest="download_fanclub_assets", help="also download fanclub icon, header, background, and fanclub-level metadata when -m is enabled (default: disabled)")
 dl_group.add_argument("-x", "--parse-for-external-links", action="store_true", dest="parse_for_external_links", help="parse posts for external links")
 dl_group.add_argument("-t", "--download-thumbnail", action="store_true", dest="download_thumb", help="download post thumbnails")
 dl_group.add_argument("-f", "--download-fanclubs", action="store_true", dest="download_fanclubs", help="download posts from all followed fanclubs")
@@ -89,22 +90,31 @@ behavior_group.add_argument("--no-keep-partial-files", action="store_false", des
 behavior_group.add_argument("--skip-paid-content", action="store_true", default=True, dest="skip_paid_content", help="skip content locked behind paid plans (keeps mark as complete). Overrides config.json.")
 behavior_group.add_argument("--include-paid-content", action="store_false", dest="skip_paid_content", help="attempt to download paid content (overrides skip_paid_content in config).")
 behavior_group.add_argument("--per-post-output", dest="per_post_output", choices=["full", "summary"], default=None, help="control per-post console output: 'full' prints all per-post messages, 'summary' collapses them to one line per post (default: full)")
-behavior_group.add_argument("--verify-level", dest="verify_level", choices=["off", "quick", "full"], default="full", help="post-download integrity check: full=ffmpeg full decode (default), quick=ffprobe header only, off=disabled")
-behavior_group.add_argument("--no-verify", action="store_false", dest="verify_downloads", default=True, help="disable post-download integrity verification (not recommended)")
 behavior_group.add_argument("--rate-report", action="store_true", dest="rate_report", help="print a download summary report from the SQLite database (--db, or the global ledger) instead of downloading")
 
 cmdl_opts = None
+
+def get_global_config_path():
+    """Return the platform-appropriate global config.json path."""
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        return os.path.join(base, "fantiadl", "config.json")
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "fantiadl", "config.json")
 
 def load_config(args):
     """Load config.json values into args, but only for options the user did
     NOT set explicitly on the command line (CLI > config > defaults).
 
-    To detect explicit CLI usage we compare against the argparse defaults:
-    if the current value differs from the parser default, the user set it.
-    Keys not registered on the parser (e.g. "cookie", which is read as a
-    fallback alias for session_arg) are always applied.
+    If --config was left at its default ("config.json") and no local file
+    exists in CWD, falls back to the user's global config file
+    (~/.config/fantiadl/config.json on Linux/macOS).
     """
     config_path = args.config_file
+    if not os.path.isfile(config_path) and config_path == cmdl_parser.get_default("config_file"):
+        global_cfg = get_global_config_path()
+        if os.path.isfile(global_cfg):
+            config_path = global_cfg
     if os.path.isfile(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as f:
@@ -208,6 +218,7 @@ def main():
         downloader = FantiaDownloader(
             session_arg=session_arg,
             dump_metadata=cmdl_opts.dump_metadata,
+            download_fanclub_assets=getattr(cmdl_opts, "download_fanclub_assets", False),
             parse_for_external_links=cmdl_opts.parse_for_external_links,
             download_thumb=cmdl_opts.download_thumb,
             directory=cmdl_opts.output_path or ".",
@@ -241,8 +252,6 @@ def main():
             keep_partial_files=getattr(cmdl_opts, "keep_partial_files", True),
             per_post_output=getattr(cmdl_opts, "per_post_output", None),
             dir_template=getattr(cmdl_opts, "dir_template", None),
-            verify_downloads=getattr(cmdl_opts, "verify_downloads", True) and getattr(cmdl_opts, "verify_level", "full") != "off",
-            verify_level=getattr(cmdl_opts, "verify_level", "full"),
         )
         if getattr(cmdl_opts, "download_fanclubs", False):
             try:
