@@ -137,7 +137,7 @@ jobs:
   publish-pypi:
     name: Publish to PyPI
     needs: [build-python-dist, publish-release]
-    if: startsWith(github.ref, 'refs/tags/v') && (vars.ENABLE_PYPI_PUBLISH == 'true' || secrets.PYPI_API_TOKEN != '')
+    if: startsWith(github.ref, 'refs/tags/v') && vars.ENABLE_PYPI_PUBLISH == 'true'
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -149,8 +149,7 @@ jobs:
           path: dist/
       - name: Publish via PyPI Trusted Publishing or API token
         uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
+        # Uses PyPI Trusted Publishing (OIDC) by default; no static secret needed.
 
   publish-npm:
     name: Publish to npm
