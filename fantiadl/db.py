@@ -2,8 +2,10 @@ import time
 import sqlite3
 import os
 import sys
+import threading
 
 GLOBAL_DB_ENV = "FANTIADL_GLOBAL_DB"
+
 
 def get_global_db_path():
     """Machine-wide ledger location. FANTIADL_GLOBAL_DB overrides the default."""
@@ -18,11 +20,14 @@ def get_global_db_path():
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
     return os.path.join(base, "fantiadl", "fantiadl.db")
 
+
 class FantiaDlDatabase:
     def __init__(self, db_path):
         self.conn = None
+        self.cursor = None
         self.mirror = None          # second FantiaDlDatabase or None (global ledger)
         self._mirror_failed = False
+        self._lock = threading.RLock()
         if db_path is None:
             return
 
@@ -30,9 +35,14 @@ class FantiaDlDatabase:
         if db_dir:
             os.makedirs(db_dir, exist_ok=True)
 
-        self.conn = sqlite3.connect(db_path)
+        self.conn = sqlite3.connect(db_path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.cursor = self.conn.cursor()
+
+        try:
+            self.cursor.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.Error:
+            pass
 
         self.cursor.execute("CREATE TABLE IF NOT EXISTS urls (url TEXT PRIMARY KEY, timestamp INTEGER)")
 
@@ -50,50 +60,61 @@ class FantiaDlDatabase:
 
     def __del__(self):
         if self.conn is not None:
-            self.conn.close()
+            try:
+                self.conn.close()
+            except Exception:
+                pass
 
     def close(self):
         """Close the primary connection and any attached ledger mirror."""
-        if self.conn is not None:
-            self.conn.close()
-            self.conn = None
-        if self.mirror is not None:
-            self.mirror.close()
-            self.mirror = None
+        with self._lock:
+            if self.conn is not None:
+                self.conn.close()
+                self.conn = None
+            if self.mirror is not None:
+                self.mirror.close()
+                self.mirror = None
 
     # Helper methods
 
     def execute(self, query, args):
         wrote = False
-        if self.conn is not None:
-            self.cursor.execute(query, args)
-            self.conn.commit()
-            wrote = True
-        if self.mirror is not None:
-            try:
-                self.mirror.execute(query, args)   # mirror has its own conn/commit
-            except sqlite3.Error:
-                # ledger is best-effort: never break downloads; warn once
-                if not self._mirror_failed:
-                    sys.stderr.write("Warning: global ledger write failed; continuing without it.\n")
-                    self._mirror_failed = True
-                self.mirror = None                 # stop retrying this session
+        with self._lock:
+            if self.conn is not None:
+                self.cursor.execute(query, args)
+                self.conn.commit()
+                wrote = True
+            if self.mirror is not None:
+                try:
+                    self.mirror.execute(query, args)   # mirror has its own conn/commit
+                except sqlite3.Error:
+                    # ledger is best-effort: never break downloads; warn once
+                    if not self._mirror_failed:
+                        sys.stderr.write("Warning: global ledger write failed; continuing without it.\n")
+                        self._mirror_failed = True
+                    self.mirror = None                 # stop retrying this session
         return wrote
 
     def fetchone(self, query, args):
-        if self.conn is None:
-            return None
-        self.cursor.execute(query, args)
-        return self.cursor.fetchone()
+        with self._lock:
+            if self.conn is None:
+                return None
+            self.cursor.execute(query, args)
+            return self.cursor.fetchone()
 
     # INSERT, REPLACE
 
     def insert_post(self, id, title, fanclub, posted_at, converted_at, skip_paid_content=1):
-        self.execute("REPLACE INTO posts (id, title, fanclub, posted_at, converted_at, download_complete, timestamp, skip_paid_content) VALUES (?, ?, ?, ?, ?, 0, ?, ?)", 
-                     (id, title, fanclub, posted_at, converted_at, int(time.time()), skip_paid_content))
+        self.execute(
+            "REPLACE INTO posts (id, title, fanclub, posted_at, converted_at, download_complete, timestamp, skip_paid_content) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+            (id, title, fanclub, posted_at, converted_at, int(time.time()), skip_paid_content),
+        )
 
     def insert_post_content(self, id, parent_post, title, category, price, price_unit):
-        self.execute("INSERT INTO post_contents VALUES (?, ?, ?, ?, ?, ?, ?)", (id, parent_post, title, category, price, price_unit, int(time.time())))
+        self.execute(
+            "INSERT OR REPLACE INTO post_contents VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (id, parent_post, title, category, price, price_unit, int(time.time())),
+        )
 
     def insert_url(self, url):
         self.execute("INSERT OR IGNORE INTO urls VALUES (?, ?)", (url, int(time.time())))
@@ -101,7 +122,7 @@ class FantiaDlDatabase:
     def insert_crawl_post_metadata(self, crawl_key, post_id, page_number, post_index, posted_at, converted_at, matched_month, error=None):
         self.execute(
             "REPLACE INTO crawl_post_metadata (crawl_key, post_id, page_number, post_index, posted_at, converted_at, matched_month, error, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (crawl_key, str(post_id), page_number, post_index, posted_at, converted_at, int(matched_month), error, int(time.time()))
+            (crawl_key, str(post_id), page_number, post_index, posted_at, converted_at, int(matched_month), error, int(time.time())),
         )
 
     # SELECT
@@ -122,54 +143,65 @@ class FantiaDlDatabase:
         return self.fetchone("SELECT * FROM crawl_post_metadata WHERE crawl_key = ? AND post_id = ?", (crawl_key, str(post_id)))
 
     def get_crawl_matched_post_ids(self, crawl_key):
-        if self.conn is None:
-            return []
-        self.cursor.execute("SELECT post_id FROM crawl_post_metadata WHERE crawl_key = ? AND matched_month = 1 AND error IS NULL ORDER BY page_number, post_index", (crawl_key,))
-        return [row["post_id"] for row in self.cursor.fetchall()]
+        with self._lock:
+            if self.conn is None:
+                return []
+            self.cursor.execute(
+                "SELECT post_id FROM crawl_post_metadata WHERE crawl_key = ? AND matched_month = 1 AND error IS NULL ORDER BY page_number, post_index",
+                (crawl_key,),
+            )
+            return [row["post_id"] for row in self.cursor.fetchall()]
 
     # REPORT
 
     def get_report_stats(self):
         """Aggregate download stats from the posts table for the rate report."""
-        if self.conn is None:
-            return None
-        self.cursor.execute(
-            "SELECT COUNT(*) AS total_posts, "
-            "COALESCE(SUM(CASE WHEN download_complete = 1 THEN 1 ELSE 0 END), 0) AS completed_posts, "
-            "COALESCE(SUM(CASE WHEN download_complete = 0 THEN 1 ELSE 0 END), 0) AS incomplete_posts, "
-            "MIN(posted_at) AS earliest_posted, MAX(posted_at) AS latest_posted, "
-            "MAX(timestamp) AS last_updated "
-            "FROM posts"
-        )
-        overall = dict(self.cursor.fetchone())
+        with self._lock:
+            if self.conn is None:
+                return None
+            self.cursor.execute(
+                "SELECT COUNT(*) AS total_posts, "
+                "COALESCE(SUM(CASE WHEN download_complete = 1 THEN 1 ELSE 0 END), 0) AS completed_posts, "
+                "COALESCE(SUM(CASE WHEN download_complete = 0 THEN 1 ELSE 0 END), 0) AS incomplete_posts, "
+                "MIN(posted_at) AS earliest_posted, MAX(posted_at) AS latest_posted, "
+                "MAX(timestamp) AS last_updated "
+                "FROM posts"
+            )
+            overall = dict(self.cursor.fetchone())
 
-        self.cursor.execute(
-            "SELECT fanclub, COUNT(*) AS total_posts, "
-            "COALESCE(SUM(CASE WHEN download_complete = 1 THEN 1 ELSE 0 END), 0) AS completed_posts, "
-            "COALESCE(SUM(CASE WHEN download_complete = 0 THEN 1 ELSE 0 END), 0) AS incomplete_posts, "
-            "MIN(posted_at) AS earliest_posted, MAX(posted_at) AS latest_posted "
-            "FROM posts GROUP BY fanclub ORDER BY total_posts DESC"
-        )
-        per_fanclub = [dict(row) for row in self.cursor.fetchall()]
+            self.cursor.execute(
+                "SELECT fanclub, COUNT(*) AS total_posts, "
+                "COALESCE(SUM(CASE WHEN download_complete = 1 THEN 1 ELSE 0 END), 0) AS completed_posts, "
+                "COALESCE(SUM(CASE WHEN download_complete = 0 THEN 1 ELSE 0 END), 0) AS incomplete_posts, "
+                "MIN(posted_at) AS earliest_posted, MAX(posted_at) AS latest_posted "
+                "FROM posts GROUP BY fanclub ORDER BY total_posts DESC"
+            )
+            per_fanclub = [dict(row) for row in self.cursor.fetchall()]
 
-        self.cursor.execute("SELECT COUNT(*) AS total_contents FROM post_contents")
-        overall["total_contents"] = dict(self.cursor.fetchone())["total_contents"]
+            self.cursor.execute("SELECT COUNT(*) AS total_contents FROM post_contents")
+            overall["total_contents"] = dict(self.cursor.fetchone())["total_contents"]
 
-        self.cursor.execute("SELECT COUNT(*) AS total_urls FROM urls")
-        overall["total_urls"] = dict(self.cursor.fetchone())["total_urls"]
+            self.cursor.execute("SELECT COUNT(*) AS total_urls FROM urls")
+            overall["total_urls"] = dict(self.cursor.fetchone())["total_urls"]
 
-        return {"overall": overall, "per_fanclub": per_fanclub}
+            return {"overall": overall, "per_fanclub": per_fanclub}
 
     # UPDATE
 
     def update_post_download_complete(self, id, download_complete=1, skip_paid_content=1):
-        self.execute("UPDATE posts SET download_complete = ?, timestamp = ?, skip_paid_content = ? WHERE id = ?", (download_complete, int(time.time()), skip_paid_content, id))
+        self.execute(
+            "UPDATE posts SET download_complete = ?, timestamp = ?, skip_paid_content = ? WHERE id = ?",
+            (download_complete, int(time.time()), skip_paid_content, id),
+        )
 
     def update_post_converted_at(self, id, converted_at):
-        self.execute("UPDATE posts SET converted_at = ?, timestamp = ? WHERE id = ?", (converted_at, int(time.time()), id))
+        self.execute(
+            "UPDATE posts SET converted_at = ?, timestamp = ? WHERE id = ?",
+            (converted_at, int(time.time()), id),
+        )
 
     def update_crawl_state(self, crawl_key, fanclub, next_page, completed=0):
         self.execute(
             "REPLACE INTO crawl_states (crawl_key, fanclub, next_page, completed, timestamp) VALUES (?, ?, ?, ?, ?)",
-            (crawl_key, str(fanclub), int(next_page), int(completed), int(time.time()))
+            (crawl_key, str(fanclub), int(next_page), int(completed), int(time.time())),
         )

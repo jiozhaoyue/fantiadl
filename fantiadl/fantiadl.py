@@ -87,6 +87,7 @@ rate_group.add_argument("--user-agent", dest="user_agent", default=None, help="o
 behavior_group = cmdl_parser.add_argument_group("behavior")
 behavior_group.add_argument("--max-external-links", dest="max_external_links", type=int, default=0, help="if a post contains more external links than this, skip writing them to the .crawljob file (0 = unlimited)")
 behavior_group.add_argument("--timeline-per-page", dest="timeline_per_page", type=int, default=24, help="page size for the /me/timelines/posts API used by --download-new-posts")
+behavior_group.add_argument("-j", "--concurrency", dest="concurrency", type=int, default=4, help="parallel download worker threads per post/gallery (default: 4; use 1 for sequential)")
 behavior_group.add_argument("--chunk-size", dest="chunk_size", type=int, default=1024 * 1024 * 5, help="download chunk size in bytes (default 5 MiB)")
 behavior_group.add_argument("--keep-partial-files", action="store_true", default=True, dest="keep_partial_files", help="keep .part files when a download fails so it can be resumed (default)")
 behavior_group.add_argument("--no-keep-partial-files", action="store_false", dest="keep_partial_files", help="delete .part files on download failure")
@@ -258,6 +259,7 @@ def main():
             keep_partial_files=getattr(cmdl_opts, "keep_partial_files", True),
             per_post_output=getattr(cmdl_opts, "per_post_output", None),
             dir_template=getattr(cmdl_opts, "dir_template", None),
+            concurrency=getattr(cmdl_opts, "concurrency", 4),
         )
         if getattr(cmdl_opts, "download_fanclubs", False):
             try:

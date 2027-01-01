@@ -1,4 +1,4 @@
-# FantiaDL
+# fantiadl-next
 
 **[中文版 README](README_CN.md)**
 
@@ -6,6 +6,7 @@ Download media and other data from Fantia fanclubs and posts. A session cookie m
 
 ## Highlights
 
+- **Microkernel Modular Architecture & Parallel Transfers (`-j/--concurrency`)**: Decoupled into `transport` (HTTP session, fast-fail 4xx, 429 backoff, `.part` resumable streams), `extractor` (HTML/API parsing & declarative `MediaTask` planning), `scheduler` (thread-pool parallel execution, default 4 workers), `db` (thread-safe WAL SQLite ledger), and `fs` (path sanitization & atomic metadata).
 - **Resilient by Default**: Exponential backoff on HTTP `429` / transient errors, configurable retries & jitter, and HTTP `Range` `.part` resumable downloads so long archival runs finish instead of aborting on the first blip.
 - **SQLite Global Download Ledger**: Tracks every completed post/file across runs (`--rate-report`, `--db-bypass-post-check`), with opt-out via `--no-global-db`.
 - **Precision Filtering & Clean Layout**: Filter by post publish month (`-d/--download-month YYYY-MM`), customize folder templates (`--dir-template {fanclub}/{post_id}`), dump post metadata (`-m`) and thumbnails (`-t`) while keeping fanclub banners/icons opt-in (`--download-fanclub-assets`).
@@ -17,20 +18,20 @@ Download media and other data from Fantia fanclubs and posts. A session cookie m
 
 - **Windows (PowerShell)**:
   ```powershell
-  irm https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.ps1 | iex
+  irm https://raw.githubusercontent.com/jiozhaoyue/fantiadl-next/master/scripts/install.ps1 | iex
   # Or run locally from cloned repo:
   .\scripts\install.ps1
   ```
 - **Linux / macOS**:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/jiozhaoyue/fantiadl-next/master/scripts/install.sh | bash
   # Or run locally from cloned repo:
   chmod +x ./scripts/install.sh && ./scripts/install.sh
   ```
 
 ### Method 2: Standalone Prebuilt Binaries (Windows `.exe` / Linux / macOS)
 
-No Python or Node.js required! Download the standalone executable directly from [GitHub Releases](https://github.com/jiozhaoyue/fantiadl/releases) (e.g. `fantiadl-windows-x86_64.exe`), place it in your PATH, and run `fantiadl`.
+No Python or Node.js required! Download the standalone executable directly from [GitHub Releases](https://github.com/jiozhaoyue/fantiadl-next/releases) (e.g. `fantiadl-next-windows-x86_64.exe`), place it in your PATH, and run `fantiadl`.
 
 ### Method 3: Via npm
 
@@ -40,7 +41,7 @@ No Python or Node.js required! Download the standalone executable directly from 
   ```
 - **From official npm registry** (when published):
   ```bash
-  npm install -g fantiadl
+  npm install -g fantiadl-next
   ```
   Publishing to the npm registry is automated: pushing a `v*` tag triggers a CI job in `.github/workflows/release.yml` that runs `npm publish`. It requires the `NPM_TOKEN` repository secret (an npm automation token) to be configured once under Settings > Secrets and variables > Actions.
 - **From local clone**:
@@ -52,11 +53,11 @@ No Python or Node.js required! Download the standalone executable directly from 
 
 - **Via pipx in isolated global environment (Recommended for Python users)**:
   ```bash
-  pipx install git+https://github.com/jiozhaoyue/fantiadl.git
+  pipx install git+https://github.com/jiozhaoyue/fantiadl-next.git
   ```
 - **Via pip directly from GitHub**:
   ```bash
-  pip install git+https://github.com/jiozhaoyue/fantiadl.git
+  pip install git+https://github.com/jiozhaoyue/fantiadl-next.git
   ```
 - **From local clone**:
   ```bash

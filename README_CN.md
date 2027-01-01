@@ -1,4 +1,4 @@
-# FantiaDL（中文版）
+# fantiadl-next（中文版）
 
 **[English README →](README.md)**
 
@@ -6,6 +6,7 @@
 
 ## 核心增强特性
 
+- **微内核模块化架构与多线程并发下载（`-j/--concurrency`）**：拆分为 `transport`（HTTP 会话池、4xx 快速失败、429 退避、`.part` 断点续传）、`extractor`（页面/API 解析与声明式 `MediaTask` 任务规划）、`scheduler`（线程池并发调度，默认 4 并发）、`db`（线程安全 WAL 模式 SQLite 账本）与 `fs`（路径清洗与原子元数据落盘）。
 - **高韧性防中断**：内置 HTTP `429` 退避等待、可配置重试与抖动、HTTP `Range` `.part` 断点续传，长时归档稳健跑完不轻易短路。
 - **SQLite 全局下载账本**：跨目录自动记录已完成帖子与文件（支持 `--rate-report` 统计与 `--db-bypass-post-check` 跳过复查，可用 `--no-global-db` 关闭）。
 - **按月精准筛选与干净落盘**：支持按发布月份筛选（`-d/--download-month YYYY-MM`）、自定义目录模板（`--dir-template {fanclub}/{post_id}`）；开启 `-m` 默认仅保存帖子元数据，作者头像/横幅/背景改为按需开启（`--download-fanclub-assets`）。
@@ -17,20 +18,20 @@
 
 - **Windows (PowerShell)**:
   ```powershell
-  irm https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.ps1 | iex
+  irm https://raw.githubusercontent.com/jiozhaoyue/fantiadl-next/master/scripts/install.ps1 | iex
   # 或者在项目根目录下直接运行：
   .\scripts\install.ps1
   ```
 - **Linux / macOS**:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/jiozhaoyue/fantiadl/master/scripts/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/jiozhaoyue/fantiadl-next/master/scripts/install.sh | bash
   # 或者在项目根目录下直接运行：
   chmod +x ./scripts/install.sh && ./scripts/install.sh
   ```
 
 ### 方式 2：下载独立免安装二进制（Windows `.exe` / Linux / macOS）
 
-无需安装 Python 或 Node.js，直接前往 [GitHub Releases](https://github.com/jiozhaoyue/fantiadl/releases) 下载对应平台的单文件可执行文件（例如 `fantiadl-windows-x86_64.exe`），重命名为 `fantiadl.exe` 放入 PATH 目录即可使用。
+无需安装 Python 或 Node.js，直接前往 [GitHub Releases](https://github.com/jiozhaoyue/fantiadl-next/releases) 下载对应平台的单文件可执行文件（例如 `fantiadl-next-windows-x86_64.exe`），重命名为 `fantiadl.exe` 放入 PATH 目录即可使用。
 
 ### 方式 3：通过 npm 全局安装
 
@@ -40,7 +41,7 @@
   ```
 - **从 npm 官方源安装**（若已发布至 npm）：
   ```bash
-  npm install -g fantiadl
+  npm install -g fantiadl-next
   ```
   npm 注册表的发布已自动化：推送 `v*` 标签会触发 `.github/workflows/release.yml` 中的 CI 任务自动执行 `npm publish`。该任务要求在仓库 Settings > Secrets and variables > Actions 中配置一次 `NPM_TOKEN` 仓库密钥（npm 的 automation 类型令牌）。
 - **本地目录安装**：
@@ -52,11 +53,11 @@
 
 - **通过 pipx 安装至独立全局环境（推荐 Python 用户）**：
   ```bash
-  pipx install git+https://github.com/jiozhaoyue/fantiadl.git
+  pipx install git+https://github.com/jiozhaoyue/fantiadl-next.git
   ```
 - **通过 pip 从 GitHub 直接安装**：
   ```bash
-  pip install git+https://github.com/jiozhaoyue/fantiadl.git
+  pip install git+https://github.com/jiozhaoyue/fantiadl-next.git
   ```
 - **通过本地源码安装**：
   ```bash

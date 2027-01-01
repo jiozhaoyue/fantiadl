@@ -40,5 +40,6 @@
   "per_post_output": "full",
   "dir_template": "{fanclub}/{post_id}",
   "non_interactive": false,
-  "lang": "en"
+  "lang": "en",
+  "concurrency": 4
 }

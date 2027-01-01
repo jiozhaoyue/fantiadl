@@ -1,9 +1,10 @@
 {
-  "name": "fantiadl",
-  "version": "2.1.0",
-  "description": "Download posts and media from Fantia — npm wrapper with automatic Python dependency setup",
+  "name": "fantiadl-next",
+  "version": "2.2.0",
+  "description": "Resilient, modular Fantia downloader with parallel transfers, 429 backoff retries, resumable downloads, and SQLite ledger (npm CLI wrapper)",
   "main": "bin/fantiadl.js",
   "bin": {
+    "fantiadl-next": "bin/fantiadl.js",
     "fantiadl": "bin/fantiadl.js"
   },
   "scripts": {
@@ -11,26 +12,30 @@
   },
   "keywords": [
     "fantia",
+    "fantiadl",
+    "fantiadl-next",
     "downloader",
-    "cli"
+    "cli",
+    "archiver"
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/jiozhaoyue/fantiadl"
+    "url": "https://github.com/jiozhaoyue/fantiadl-next"
   },
   "bugs": {
-    "url": "https://github.com/jiozhaoyue/fantiadl/issues"
+    "url": "https://github.com/jiozhaoyue/fantiadl-next/issues"
   },
-  "homepage": "https://github.com/jiozhaoyue/fantiadl#readme",
+  "homepage": "https://github.com/jiozhaoyue/fantiadl-next#readme",
   "license": "MIT",
   "engines": {
-    "node": ">=14"
+    "node": ">=16"
   },
   "files": [
     "bin/",
     "scripts/",
     "fantiadl/",
     "requirements.txt",
+    "pyproject.toml",
     "README.md",
     "README_CN.md",
     "LICENSE",
