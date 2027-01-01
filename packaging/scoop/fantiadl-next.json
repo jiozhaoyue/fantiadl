@@ -1,0 +1,26 @@
+{
+  "version": "2.2.0",
+  "description": "Resilient, modular Fantia downloader with parallel transfers, 429 backoff retries, resumable .part downloads, and SQLite ledger.",
+  "homepage": "https://github.com/jiozhaoyue/fantiadl-next",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/jiozhaoyue/fantiadl-next/releases/download/v2.2.0/fantiadl-next-windows-x86_64.exe#/fantiadl-next.exe"
+    }
+  },
+  "bin": [
+    "fantiadl-next.exe",
+    ["fantiadl-next.exe", "fantiadl"]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/jiozhaoyue/fantiadl-next/releases/download/v$version/fantiadl-next-windows-x86_64.exe#/fantiadl-next.exe"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS.txt"
+    }
+  }
+}

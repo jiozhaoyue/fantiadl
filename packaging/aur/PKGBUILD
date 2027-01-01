@@ -1,0 +1,19 @@
+# Maintainer: jiozhaoyue <https://github.com/jiozhaoyue/fantiadl-next>
+pkgname=fantiadl-next-bin
+pkgver=2.2.0
+pkgrel=1
+pkgdesc="Resilient, modular Fantia downloader with parallel transfers, 429 backoff retries, resumable downloads, and SQLite ledger"
+arch=('x86_64' 'aarch64')
+url="https://github.com/jiozhaoyue/fantiadl-next"
+license=('MIT')
+provides=('fantiadl-next' 'fantiadl')
+conflicts=('fantiadl' 'fantiadl-git')
+source_x86_64=("fantiadl-next-${pkgver}-x86_64::https://github.com/jiozhaoyue/fantiadl-next/releases/download/v${pkgver}/fantiadl-next-linux-x86_64")
+source_aarch64=("fantiadl-next-${pkgver}-aarch64::https://github.com/jiozhaoyue/fantiadl-next/releases/download/v${pkgver}/fantiadl-next-linux-arm64")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  install -Dm755 "${srcdir}/fantiadl-next-${pkgver}-${CARCH}" "${pkgdir}/usr/bin/fantiadl-next"
+  ln -s fantiadl-next "${pkgdir}/usr/bin/fantiadl"
+}
