@@ -9,6 +9,8 @@ unattended (CI, cron, npm-spawned shells) without blocking on stdin.
 import sys
 import threading
 
+from . import i18n
+
 _lock = threading.Lock()
 
 _non_interactive = False
@@ -85,4 +87,4 @@ def ask(prompt, default=True, allow_empty=True):
                 return True
             if answer in ("n", "no", "off", "0", "false"):
                 return False
-            sys.stdout.write("Please answer 'y' or 'n'.\n")
+            sys.stdout.write(i18n.t("prompt_yes_no_invalid"))

@@ -4,6 +4,13 @@
 
 Download media and other data from Fantia fanclubs and posts. A session cookie must be provided with the -c/--cookie argument directly or by passing the path to a legacy Netscape cookies file. Please see the [About Session Cookies](#about-session-cookies) section.
 
+## Highlights
+
+- **Resilient by Default**: Exponential backoff on HTTP `429` / transient errors, configurable retries & jitter, and HTTP `Range` `.part` resumable downloads so long archival runs finish instead of aborting on the first blip.
+- **SQLite Global Download Ledger**: Tracks every completed post/file across runs (`--rate-report`, `--db-bypass-post-check`), with opt-out via `--no-global-db`.
+- **Precision Filtering & Clean Layout**: Filter by post publish month (`-d/--download-month YYYY-MM`), customize folder templates (`--dir-template {fanclub}/{post_id}`), dump post metadata (`-m`) and thumbnails (`-t`) while keeping fanclub banners/icons opt-in (`--download-fanclub-assets`).
+- **Global Config & English-First CLI**: Automatically falls back to `~/.config/fantiadl/config.json` (`%APPDATA%\fantiadl\config.json` on Windows) when no local `config.json` is present. CLI defaults to English (`--lang en`) with optional Simplified Chinese (`--lang zh` or `FANTIADL_LANG=zh`).
+
 ## Install
  
 ### Method 1: Cross-Platform One-Line Install Script (Recommended)

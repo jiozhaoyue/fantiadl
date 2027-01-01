@@ -23,6 +23,7 @@ import traceback
 
 from .__version__ import __version__
 from .db import FantiaDlDatabase
+from . import i18n
 from . import prompt as _prompt_mod
 
 FANTIA_URL_RE = re.compile(r"(?:https?://(?:(?:www\.)?(?:fantia\.jp/(fanclubs|posts)/)))([0-9]+)")
@@ -312,24 +313,24 @@ class FantiaDownloader:
         header_url = fanclub_json["fanclub"]["cover"]["original"]
         if header_url:
             header_filename = os.path.join(fanclub_directory, "header" + self.process_content_type(header_url))
-            self.output("Downloading fanclub header...\n")
+            self.output(i18n.t("downloading_fanclub_header"))
             self.perform_download(header_url, header_filename, use_server_filename=self.use_server_filenames)
 
         fanclub_icon_url = fanclub_json["fanclub"]["icon"]["original"]
         if fanclub_icon_url:
             fanclub_icon_filename = os.path.join(fanclub_directory, "icon" + self.process_content_type(fanclub_icon_url))
-            self.output("Downloading fanclub icon...\n")
+            self.output(i18n.t("downloading_fanclub_icon"))
             self.perform_download(fanclub_icon_url, fanclub_icon_filename, use_server_filename=self.use_server_filenames)
 
         background_url = fanclub_json["fanclub"]["background"]
         if background_url:
             background_filename = os.path.join(fanclub_directory, "background" + self.process_content_type(background_url))
-            self.output("Downloading fanclub background...\n")
+            self.output(i18n.t("downloading_fanclub_bg"))
             self.perform_download(background_url, background_filename, use_server_filename=self.use_server_filenames)
 
     def download_fanclub(self, fanclub, limit=0):
         """Download a fanclub."""
-        self.output("Downloading fanclub {}...\n".format(fanclub.id))
+        self.output(i18n.t("downloading_fanclub", id=fanclub.id))
         post_ids = self.fetch_fanclub_posts(fanclub)
 
         if self.dump_metadata and self.download_fanclub_assets:
@@ -341,7 +342,7 @@ class FantiaDownloader:
             except KeyboardInterrupt:
                 raise
             except Exception as e:
-                self.output(f"Encountered an error downloading post. Skipping... ({e})\n")
+                self.output(i18n.t("error_downloading_post", err=e))
                 traceback.print_exc()
                 continue
 
@@ -567,7 +568,7 @@ class FantiaDownloader:
             oldest_year, oldest_month = min(self.month_limits)
             oldest_month_start = dt(oldest_year, oldest_month, 1)
 
-        self.output("Collecting fanclub posts...\n")
+        self.output(i18n.t("collecting_posts"))
         crawl_key = None
         matched_post_ids = set()
         if self.month_limits:

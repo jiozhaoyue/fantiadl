@@ -14,11 +14,13 @@ try:
     from .models import FantiaDownloader, FantiaClub, FANTIA_URL_RE
     from .db import FantiaDlDatabase, get_global_db_path
     from .__version__ import __version__
+    from . import i18n
     from . import prompt as _prompt_mod
 except ImportError:
     from models import FantiaDownloader, FantiaClub, FANTIA_URL_RE
     from db import FantiaDlDatabase, get_global_db_path
     from __version__ import __version__
+    import i18n
     import prompt as _prompt_mod
 
 __author__ = "bitbybyte"
@@ -64,6 +66,7 @@ dl_group.add_argument("-d", "--download-month", dest="month_limit", action="appe
 dl_group.add_argument("--exclude", dest="exclude_file", metavar="EXCLUDE_FILE", help="file containing a list of filenames to exclude from downloading")
 cmdl_parser.add_argument("--config", dest="config_file", default="config.json", help="path to config file (default: config.json)")
 cmdl_parser.add_argument("--non-interactive", "-N", action="store_true", dest="non_interactive", help="never prompt for input; always use defaults (useful for unattended/CI runs)")
+cmdl_parser.add_argument("--lang", dest="lang", choices=list(i18n.SUPPORTED_LANGS), default=None, help="CLI output language: en (default) or zh")
 
 rate_group = cmdl_parser.add_argument_group("rate limiting and tuning")
 rate_group.add_argument("--request-min-delay", dest="request_min_delay", type=float, default=0, help="minimum delay (seconds) before each HTTP request")
@@ -133,9 +136,9 @@ def load_config(args):
                         if getattr(args, dest) is not None:
                             continue
                     setattr(args, dest, value)
-                print(f"Loaded config from {config_path}")
+                print(i18n.t("loaded_config", path=config_path))
         except Exception as e:
-            print(f"Error loading config {config_path}: {e}")
+            print(i18n.t("error_loading_config", path=config_path, err=e))
     return args
 
 def resolve_db_targets(opts):
@@ -156,7 +159,10 @@ def main():
     global cmdl_opts
     if cmdl_opts is None:
         cmdl_opts = cmdl_parser.parse_args()
+    # Pre-apply CLI --lang before config load so messages honor it immediately.
+    i18n.set_lang(i18n.resolve_lang(cli_lang=getattr(cmdl_opts, "lang", None)))
     cmdl_opts = load_config(cmdl_opts)
+    i18n.set_lang(i18n.resolve_lang(cli_lang=getattr(cmdl_opts, "lang", None)))
 
     # Environment fallbacks: config.json > env vars > defaults.
     env_mapping = [
@@ -181,13 +187,13 @@ def main():
     password = cmdl_opts.password
 
     if (email or password or cmdl_opts.netrc) and not session_arg:
-        sys.exit("Logging in from the command line is no longer supported. Please provide a session cookie using -c/--cookie. See the README for more information.")
+        sys.exit(i18n.t("login_deprecated"))
 
     # Report mode reads only the local DB, so no session cookie is required.
     if getattr(cmdl_opts, "rate_report", False):
         primary = getattr(cmdl_opts, "db_path", None) or get_global_db_path()
         if not os.path.isfile(primary):
-            sys.exit("Error: no download database found at {} (run a download first, or point --db at an existing SQLite database)".format(primary))
+            sys.exit(i18n.t("no_db_found", path=primary))
         downloader = FantiaDownloader(session_arg="", db_path=primary, skip_login=True)
         downloader.generate_report()
         return

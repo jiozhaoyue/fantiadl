@@ -4,6 +4,13 @@
 
 从 Fantia 粉丝俱乐部和帖子中下载媒体及其他数据。必须通过 `-c/--cookie` 参数直接提供会话 cookie，或通过传递传统的 Netscape cookie 文件路径。请参阅[关于会话 Cookies](#关于会话-cookies)部分。
 
+## 核心增强特性
+
+- **高韧性防中断**：内置 HTTP `429` 退避等待、可配置重试与抖动、HTTP `Range` `.part` 断点续传，长时归档稳健跑完不轻易短路。
+- **SQLite 全局下载账本**：跨目录自动记录已完成帖子与文件（支持 `--rate-report` 统计与 `--db-bypass-post-check` 跳过复查，可用 `--no-global-db` 关闭）。
+- **按月精准筛选与干净落盘**：支持按发布月份筛选（`-d/--download-month YYYY-MM`）、自定义目录模板（`--dir-template {fanclub}/{post_id}`）；开启 `-m` 默认仅保存帖子元数据，作者头像/横幅/背景改为按需开启（`--download-fanclub-assets`）。
+- **全局配置兜底与英文优先多语言 CLI**：当前目录无 `config.json` 时自动读取 `~/.config/fantiadl/config.json`（Windows 为 `%APPDATA%\fantiadl\config.json`）；CLI 默认英文输出（`--lang en`），支持 `--lang zh` 或 `FANTIADL_LANG=zh` 切换简体中文。
+
 ## 安装方式
 
 ### 方式 1：全平台一键安装脚本（推荐，自动注册全局 `fantiadl` 命令）
